@@ -4,11 +4,13 @@ import android.content.SharedPreferences
 import com.potrikaghor.data.AppStateRepository
 import com.potrikaghor.data.ArticleExtractionCoordinator
 import com.potrikaghor.data.ArticleExtractor
+import com.potrikaghor.data.BreakingNewsNotifier
 import com.potrikaghor.data.CachedCoverageResult
 import com.potrikaghor.data.CleanArticle
 import com.potrikaghor.data.DirectRssFeedSpec
 import com.potrikaghor.data.NewsCategoryKey
 import com.potrikaghor.data.NewsRepository
+import com.potrikaghor.data.TopicCoverage
 import com.potrikaghor.data.categoryMatchScore
 import com.potrikaghor.data.filterItemsForCategory
 import com.potrikaghor.data.isBlockedHost
@@ -4434,6 +4436,100 @@ class NewsFeedAlgorithmTest {
             1,
             sportsFetched.size,
             "Google News items for categories outside the four problem categories must NOT be filtered by this rule"
+        )
+    }
+
+    @Test
+    fun test78_breakingNewsQuietHoursThresholdsAndDailyCapHelpers() {
+        // Quiet hours: 23:00 to 06:00 device local time
+        checkFalse(BreakingNewsNotifier.isQuietHour(22), "22:00 must NOT be quiet hour")
+        checkTrue(BreakingNewsNotifier.isQuietHour(23), "23:00 must be quiet hour")
+        checkTrue(BreakingNewsNotifier.isQuietHour(0), "00:00 must be quiet hour")
+        checkTrue(BreakingNewsNotifier.isQuietHour(5), "05:00 must be quiet hour")
+        checkFalse(BreakingNewsNotifier.isQuietHour(6), "06:00 must NOT be quiet hour")
+        checkFalse(BreakingNewsNotifier.isQuietHour(12), "12:00 must NOT be quiet hour")
+
+        // Coverage threshold by topic
+        checkEquals(3, BreakingNewsNotifier.minCoverageForTopic("breaking"), "breaking threshold must be 3")
+        checkEquals(2, BreakingNewsNotifier.minCoverageForTopic("tech"), "tech threshold must be 2")
+        checkEquals(2, BreakingNewsNotifier.minCoverageForTopic("bd"), "bd threshold must be 2")
+        checkEquals(2, BreakingNewsNotifier.minCoverageForTopic("intl"), "intl threshold must be 2")
+        checkEquals(2, BreakingNewsNotifier.minCoverageForTopic("sports"), "sports threshold must be 2")
+        checkEquals(2, BreakingNewsNotifier.minCoverageForTopic("biz"), "biz threshold must be 2")
+
+        // Remaining sends today (cap 10, never negative)
+        checkEquals(10, BreakingNewsNotifier.remainingNotificationsToday(0, 10), "cap 10 with count 0 -> 10")
+        checkEquals(1, BreakingNewsNotifier.remainingNotificationsToday(9, 10), "cap 10 with count 9 -> 1")
+        checkEquals(0, BreakingNewsNotifier.remainingNotificationsToday(10, 10), "cap 10 with count 10 -> 0")
+        checkEquals(0, BreakingNewsNotifier.remainingNotificationsToday(12, 10), "cap 10 with count 12 -> 0")
+    }
+
+    @Test
+    fun test79_breakingNewsCandidateSelectionFreshnessDedupOrderAndDistinctIds() {
+        val now = fixedNowMs
+        val hourMs = 60L * 60L * 1000L
+
+        fun makeCoverage(headline: String, count: Int, newestTimeMs: Long?): Coverage {
+            val items = (1..count).map { idx ->
+                NewsItem(
+                    title = headline,
+                    source = "পত্রিকা-$idx",
+                    sourceUrl = "https://paper$idx.example.com",
+                    link = "https://paper$idx.example.com/news/$idx",
+                    time = if (idx == 1) newestTimeMs else newestTimeMs?.minus(idx * 60_000L)
+                )
+            }
+            return Coverage(items)
+        }
+
+        // Freshness helper checks
+        checkTrue(BreakingNewsNotifier.isFreshCoverage(now - 2 * hourMs, now), "2h old story must be fresh")
+        checkTrue(BreakingNewsNotifier.isFreshCoverage(now - 12 * hourMs, now), "12h old story must be fresh")
+        checkFalse(BreakingNewsNotifier.isFreshCoverage(now - 12 * hourMs - 1L, now), ">12h old story must be skipped")
+        checkTrue(BreakingNewsNotifier.isFreshCoverage(null, now), "Unknown timestamp must be kept")
+
+        val candidatesInput = listOf(
+            // Breaking with count 2 -> rejected (needs >= 3)
+            TopicCoverage("breaking", makeCoverage("ব্রেকিং-কম-কভারেজ", 2, now - 1 * hourMs)),
+            // Tech with count 2 -> accepted, fresh
+            TopicCoverage("tech", makeCoverage("টেক-নতুন-খবর", 2, now - 1 * hourMs)),
+            // Breaking with count 4 -> accepted, top priority
+            TopicCoverage("breaking", makeCoverage("বড়-ব্রেকিং-খবর", 4, now - 3 * hourMs)),
+            // Duplicate of "বড়-ব্রেকিং-খবর" in bd with count 2 -> deduplicated to once (keeping count 4)
+            TopicCoverage("bd", makeCoverage("বড়-ব্রেকিং-খবর", 2, now - 3 * hourMs)),
+            // Sports with count 3, older (5h) -> accepted
+            TopicCoverage("sports", makeCoverage("খেলা-পুরনো-৫ঘণ্টা", 3, now - 5 * hourMs)),
+            // Biz with count 3, newer (1h) -> must sort BEFORE count-3 5h-old story
+            TopicCoverage("biz", makeCoverage("অর্থনীতি-নতুন-১ঘণ্টা", 3, now - 1 * hourMs)),
+            // Stale 13h old story with count 5 -> must be skipped
+            TopicCoverage("breaking", makeCoverage("বাসি-খবর-১৩ঘণ্টা", 5, now - 13 * hourMs)),
+            // Unknown timestamp with count 3 -> kept (older than timed count-3 stories in sort)
+            TopicCoverage("bd", makeCoverage("সময়-অজানা-খবর", 3, null)),
+            // Already notified story with count 6 -> must be skipped
+            TopicCoverage("breaking", makeCoverage("আগেই-পাঠানো-খবর", 6, now - 1 * hourMs))
+        )
+
+        val selected = BreakingNewsNotifier.selectNotificationCandidates(
+            topicCoverages = candidatesInput,
+            nowMs = now,
+            alreadyNotified = { it == "আগেই-পাঠানো-খবর" },
+            maxCount = BreakingNewsNotifier.MAX_NOTIFICATIONS_PER_CHECK
+        )
+
+        checkEquals(
+            listOf("বড়-ব্রেকিং-খবর", "অর্থনীতি-নতুন-১ঘণ্টা", "খেলা-পুরনো-৫ঘণ্টা"),
+            selected.map { it.headline },
+            "Must pick top 3 fresh un-notified stories ordered by count desc then newest desc, deduplicated across topics"
+        )
+        checkEquals(4, selected[0].count, "Duplicate story across topics must retain highest coverage count")
+
+        // Distinct and stable notification IDs per story key
+        val ids = selected.map { BreakingNewsNotifier.notificationIdForStory(it.headline) }
+        checkEquals(3, ids.toSet().size, "Each selected story must receive a distinct notification ID")
+        checkEquals(
+            BreakingNewsNotifier.notificationIdForStory("বড়-ব্রেকিং-খবর"),
+            ids[0],
+            "Notification ID for a story key must be stable across calls"
         )
     }
 
