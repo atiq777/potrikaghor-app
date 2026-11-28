@@ -28,6 +28,14 @@ data class LiquidGlassStyle(
     val activePillContainer: Color,
     /** High-contrast tinted foreground color for text & icons on translucent active pills. */
     val activePillContent: Color,
+    /** Upper frosted glass tint for floating top header (keeps masthead & date crisp over scrolling content). */
+    val headerGlassTop: Color,
+    /** Lower clearer translucent glass tint for floating top header (lets scrolling news softly show through). */
+    val headerGlassBottom: Color,
+    /** Crisp frosted pill fill for chips and icon buttons sitting on the translucent glass header. */
+    val headerChipContainer: Color,
+    /** Tuned translucent fill for the floating bottom NavCapsule over scrolling content. */
+    val navCapsuleContainer: Color,
     /** Top-left specular light reflection start color. */
     val specularStart: Color,
     /** Mid-diagonal soft sheen color. */
@@ -65,14 +73,19 @@ fun provideLiquidGlassStyle(
         isDark && themeStyle == "amoled" -> {
             val tintedBase = lerp(Color(0xFF0E1818), accentColor, 0.05f)
             val floatingBase = lerp(Color(0xFF101C1C), accentColor, 0.06f)
+            val headerBase = lerp(Color(0xFF081010), accentColor, 0.04f)
             LiquidGlassStyle(
                 themeStyle = "amoled",
                 isDark = true,
                 cardContainer = tintedBase.copy(alpha = 0.48f),
-                floatingContainer = floatingBase.copy(alpha = 0.56f),
+                floatingContainer = floatingBase.copy(alpha = 0.54f),
                 chipContainer = Color.White.copy(alpha = 0.07f),
-                activePillContainer = accentColor.copy(alpha = 0.26f),
-                activePillContent = lerp(accentColor, Color.White, 0.55f),
+                activePillContainer = accentColor.copy(alpha = 0.27f),
+                activePillContent = lerp(accentColor, Color.White, 0.58f),
+                headerGlassTop = headerBase.copy(alpha = 0.74f),
+                headerGlassBottom = headerBase.copy(alpha = 0.48f),
+                headerChipContainer = Color.White.copy(alpha = 0.13f),
+                navCapsuleContainer = lerp(Color(0xFF0C1515), accentColor, 0.05f).copy(alpha = 0.54f),
                 specularStart = Color.White.copy(alpha = 0.14f),
                 specularMid = Color.White.copy(alpha = 0.02f),
                 specularEnd = Color.Transparent,
@@ -89,14 +102,19 @@ fun provideLiquidGlassStyle(
         isDark -> {
             val tintedBase = lerp(colorScheme.surface, accentColor, 0.06f)
             val floatingBase = lerp(colorScheme.surfaceVariant, accentColor, 0.07f)
+            val headerBase = lerp(colorScheme.background, accentColor, 0.05f)
             LiquidGlassStyle(
                 themeStyle = themeStyle,
                 isDark = true,
                 cardContainer = tintedBase.copy(alpha = 0.50f),
-                floatingContainer = floatingBase.copy(alpha = 0.60f),
+                floatingContainer = floatingBase.copy(alpha = 0.56f),
                 chipContainer = Color.White.copy(alpha = 0.08f),
                 activePillContainer = accentColor.copy(alpha = 0.28f),
-                activePillContent = lerp(accentColor, Color.White, 0.55f),
+                activePillContent = lerp(accentColor, Color.White, 0.58f),
+                headerGlassTop = headerBase.copy(alpha = 0.76f),
+                headerGlassBottom = headerBase.copy(alpha = 0.50f),
+                headerChipContainer = Color.White.copy(alpha = 0.14f),
+                navCapsuleContainer = lerp(colorScheme.surfaceVariant, accentColor, 0.06f).copy(alpha = 0.56f),
                 specularStart = Color.White.copy(alpha = 0.15f),
                 specularMid = Color.White.copy(alpha = 0.025f),
                 specularEnd = Color.Transparent,
@@ -112,14 +130,19 @@ fun provideLiquidGlassStyle(
 
         themeStyle == "sepia" -> {
             val warmGlass = Color(0xFFFFFDF7)
+            val headerBase = lerp(SepiaBackground, warmGlass, 0.55f)
             LiquidGlassStyle(
                 themeStyle = "sepia",
                 isDark = false,
                 cardContainer = warmGlass.copy(alpha = 0.48f),
-                floatingContainer = warmGlass.copy(alpha = 0.62f),
+                floatingContainer = warmGlass.copy(alpha = 0.60f),
                 chipContainer = warmGlass.copy(alpha = 0.34f),
-                activePillContainer = accentColor.copy(alpha = 0.17f),
-                activePillContent = lerp(accentColor, SepiaText, 0.32f),
+                activePillContainer = accentColor.copy(alpha = 0.18f),
+                activePillContent = lerp(accentColor, SepiaText, 0.34f),
+                headerGlassTop = headerBase.copy(alpha = 0.78f),
+                headerGlassBottom = headerBase.copy(alpha = 0.52f),
+                headerChipContainer = warmGlass.copy(alpha = 0.60f),
+                navCapsuleContainer = warmGlass.copy(alpha = 0.60f),
                 specularStart = warmGlass.copy(alpha = 0.36f),
                 specularMid = warmGlass.copy(alpha = 0.06f),
                 specularEnd = Color.Transparent,
@@ -134,14 +157,19 @@ fun provideLiquidGlassStyle(
         }
 
         else -> {
+            val headerBase = lerp(colorScheme.background, Color.White, 0.65f)
             LiquidGlassStyle(
                 themeStyle = "normal",
                 isDark = false,
                 cardContainer = Color.White.copy(alpha = 0.50f),
-                floatingContainer = Color.White.copy(alpha = 0.64f),
+                floatingContainer = Color.White.copy(alpha = 0.60f),
                 chipContainer = Color.White.copy(alpha = 0.34f),
-                activePillContainer = accentColor.copy(alpha = 0.16f),
-                activePillContent = lerp(accentColor, InkColor, 0.28f),
+                activePillContainer = accentColor.copy(alpha = 0.17f),
+                activePillContent = lerp(accentColor, InkColor, 0.32f),
+                headerGlassTop = headerBase.copy(alpha = 0.78f),
+                headerGlassBottom = headerBase.copy(alpha = 0.52f),
+                headerChipContainer = Color.White.copy(alpha = 0.62f),
+                navCapsuleContainer = Color.White.copy(alpha = 0.60f),
                 specularStart = Color.White.copy(alpha = 0.38f),
                 specularMid = Color.White.copy(alpha = 0.07f),
                 specularEnd = Color.Transparent,

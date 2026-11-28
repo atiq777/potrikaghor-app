@@ -29,6 +29,7 @@ fun PotrikaghorTheme(
     themeMode: String = "system",
     themeStyle: String = "normal",
     accentIndex: Int = 0,
+    customAccentColor: Color? = null,
     textScale: Float = 1.0f,
     content: @Composable () -> Unit
 ) {
@@ -39,9 +40,19 @@ fun PotrikaghorTheme(
         else -> isSystemDark
     }
 
-    val primaryAccent = AccentColors.getOrElse(accentIndex) { AccentColors[0] }
+    val primaryAccent = if (accentIndex == CUSTOM_ACCENT_INDEX && customAccentColor != null) {
+        customAccentColor.copy(alpha = 1f)
+    } else {
+        AccentColors.getOrElse(accentIndex) { AccentColors[0] }
+    }
     val darkPrimary = brightenAccentForDark(primaryAccent)
     val darkOnPrimary = if (darkPrimary.luminance() > 0.36f) Color(0xFF0B1415) else Color.White
+    val lightOnPrimary = if (primaryAccent.luminance() > 0.48f) InkColor else Color.White
+    val lightOnPrimaryContainer = if (primaryAccent.luminance() > 0.42f) {
+        lerp(primaryAccent, InkColor, 0.48f)
+    } else {
+        primaryAccent
+    }
     val lightAccentContainer = if (primaryAccent == BrandTeal) {
         Color(0xFFDCEBE9)
     } else {
@@ -100,7 +111,7 @@ fun PotrikaghorTheme(
         if (themeStyle == "sepia") {
             lightColorScheme(
                 primary = primaryAccent,
-                onPrimary = Color.White,
+                onPrimary = lightOnPrimary,
                 primaryContainer = Color(0xFFEADDC2),
                 onPrimaryContainer = SepiaText,
                 secondary = BrandGreen,
@@ -118,13 +129,13 @@ fun PotrikaghorTheme(
             // Warm Cream + Deep Teal + Coral Light Theme
             lightColorScheme(
                 primary = primaryAccent,
-                onPrimary = Color.White,
+                onPrimary = lightOnPrimary,
                 primaryContainer = lightAccentContainer,
-                onPrimaryContainer = primaryAccent,
+                onPrimaryContainer = lightOnPrimaryContainer,
                 secondary = primaryAccent,
-                onSecondary = Color.White,
+                onSecondary = lightOnPrimary,
                 secondaryContainer = lightAccentContainer,
-                onSecondaryContainer = primaryAccent,
+                onSecondaryContainer = lightOnPrimaryContainer,
                 tertiary = BrandCoral,
                 onTertiary = Color.White,
                 tertiaryContainer = Color(0xFFFFE0DA),
@@ -237,9 +248,7 @@ fun PotrikaghorTheme(
 private fun brightenAccentForDark(accent: Color): Color {
     val hsl = FloatArray(3)
     ColorUtils.colorToHSL(accent.toArgb(), hsl)
-    if (hsl[2] < 0.54f) {
-        hsl[2] = 0.54f
-    }
+    hsl[2] = hsl[2].coerceIn(0.54f, 0.82f)
     return Color(ColorUtils.HSLToColor(hsl))
 }
 

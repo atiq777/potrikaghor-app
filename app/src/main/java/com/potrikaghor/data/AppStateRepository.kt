@@ -32,6 +32,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import com.potrikaghor.ui.theme.CUSTOM_ACCENT_INDEX
+import com.potrikaghor.ui.theme.DEFAULT_CUSTOM_ACCENT_ARGB
 import java.util.concurrent.ConcurrentHashMap
 
 data class AppSettings(
@@ -46,6 +48,7 @@ data class AppSettings(
     val themeMode: String = "dark", // system | light | dark
     val themeStyle: String = "amoled", // normal | amoled | sepia
     val accent: Int = 4, // default pink/salmon accent
+    val customAccentArgb: Int = DEFAULT_CUSTOM_ACCENT_ARGB,
     val hideAds: Boolean = false,
     val gridView: Boolean = false,
     val readerNight: Boolean = false,
@@ -171,7 +174,8 @@ class AppStateRepository(
 
         val themeMode = prefs.getString("theme_mode", "dark") ?: "dark"
         val themeStyle = prefs.getString("theme_style", "amoled") ?: "amoled"
-        val accent = prefs.getInt("accent", 4).coerceIn(0, 6)
+        val accent = prefs.getInt("accent", 4).coerceIn(0, CUSTOM_ACCENT_INDEX)
+        val customAccentArgb = prefs.getInt("custom_accent_argb", DEFAULT_CUSTOM_ACCENT_ARGB) or 0xFF000000.toInt()
         val hideAds = prefs.getBoolean("hide_ads", false)
         val gridView = prefs.getBoolean("grid_view", false)
         val readerNight = prefs.getBoolean("reader_night", false)
@@ -234,6 +238,7 @@ class AppStateRepository(
                 themeMode = themeMode,
                 themeStyle = themeStyle,
                 accent = accent,
+                customAccentArgb = customAccentArgb,
                 hideAds = hideAds,
                 gridView = gridView,
                 readerNight = readerNight,
@@ -613,11 +618,25 @@ class AppStateRepository(
     }
 
     fun setAccent(accent: Int) {
-        val a = accent.coerceIn(0, 6)
+        val a = accent.coerceIn(0, CUSTOM_ACCENT_INDEX)
         synchronized(stateLock) {
             _state.value = _state.value.copy(accent = a)
         }
         prefs.edit().putInt("accent", a).apply()
+    }
+
+    fun setCustomAccent(argb: Int) {
+        val opaqueArgb = argb or 0xFF000000.toInt()
+        synchronized(stateLock) {
+            _state.value = _state.value.copy(
+                accent = CUSTOM_ACCENT_INDEX,
+                customAccentArgb = opaqueArgb
+            )
+        }
+        prefs.edit()
+            .putInt("accent", CUSTOM_ACCENT_INDEX)
+            .putInt("custom_accent_argb", opaqueArgb)
+            .apply()
     }
 
     fun setHideAds(hide: Boolean) {
@@ -753,6 +772,7 @@ class AppStateRepository(
                 put("readerZoom", s.readerZoom)
                 put("themeStyle", s.themeStyle)
                 put("accent", s.accent)
+                put("customAccentArgb", s.customAccentArgb)
                 put("hideAds", s.hideAds)
                 put("density", s.readingDensity)
                 put("articleFontSize", s.articleFontSize)
@@ -798,7 +818,8 @@ class AppStateRepository(
             val readerDesktop = settings?.get("readerDesktop")?.jsonPrimitive?.booleanOrNull ?: false
             val readerZoom = (settings?.get("readerZoom")?.jsonPrimitive?.intOrNull ?: 100).coerceIn(70, 200)
             val themeStyle = settings?.get("themeStyle")?.jsonPrimitive?.content ?: "amoled"
-            val accent = (settings?.get("accent")?.jsonPrimitive?.intOrNull ?: 4).coerceIn(0, 6)
+            val accent = (settings?.get("accent")?.jsonPrimitive?.intOrNull ?: 4).coerceIn(0, CUSTOM_ACCENT_INDEX)
+            val customAccentArgb = (settings?.get("customAccentArgb")?.jsonPrimitive?.intOrNull ?: DEFAULT_CUSTOM_ACCENT_ARGB) or 0xFF000000.toInt()
             val hideAds = settings?.get("hideAds")?.jsonPrimitive?.booleanOrNull ?: false
             val density = settings?.get("density")?.jsonPrimitive?.content ?: "comfortable"
             val articleFontSize = settings?.get("articleFontSize")?.jsonPrimitive?.intOrNull ?: 18
@@ -818,6 +839,7 @@ class AppStateRepository(
                     themeMode = themeMode,
                     themeStyle = themeStyle,
                     accent = accent,
+                    customAccentArgb = customAccentArgb,
                     hideAds = hideAds,
                     gridView = grid,
                     readerNight = readerNight,
@@ -844,6 +866,7 @@ class AppStateRepository(
                 .putString("theme_mode", themeMode)
                 .putString("theme_style", themeStyle)
                 .putInt("accent", accent)
+                .putInt("custom_accent_argb", customAccentArgb)
                 .putBoolean("hide_ads", hideAds)
                 .putBoolean("grid_view", grid)
                 .putBoolean("reader_night", readerNight)

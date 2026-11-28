@@ -719,11 +719,13 @@ fun NavCapsule(
     val pillShape = CircleShape
 
     val unselectedTint = if (glassStyle.isDark) {
-        Color.White.copy(alpha = 0.74f)
+        Color.White.copy(alpha = 0.86f)
     } else {
-        colorScheme.onSurface.copy(alpha = 0.72f)
+        colorScheme.onSurface.copy(alpha = 0.84f)
     }
-    val selectedPillBase = glassStyle.activePillContainer
+    val selectedPillBase = glassStyle.activePillContainer.copy(
+        alpha = (glassStyle.activePillContainer.alpha + 0.07f).coerceAtMost(0.44f)
+    )
     val selectedRimTop = glassStyle.rimTopStart
     val selectedRimMid = glassStyle.rimMid
 
@@ -739,9 +741,9 @@ fun NavCapsule(
                 .testTag("nav_capsule"),
             shape = capsuleShape,
             style = glassStyle,
-            containerColor = glassStyle.floatingContainer,
-            borderWidth = 0.95.dp,
-            shadowElevation = 6.dp,
+            containerColor = glassStyle.navCapsuleContainer,
+            borderWidth = 1.dp,
+            shadowElevation = 8.dp,
             enableBlur = true,
             blurRadius = 12.dp
         ) {

@@ -17,6 +17,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,6 +35,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -55,17 +59,20 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -77,6 +84,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -102,6 +110,8 @@ import com.potrikaghor.ui.ads.PotrikaGhorNativeAd
 import com.potrikaghor.ui.ads.rememberNativeAdSlotManager
 import com.potrikaghor.ui.components.ArticleCoverImage
 import com.potrikaghor.ui.components.EmptyState
+import com.potrikaghor.ui.components.LiquidGlassTopEdgeFeather
+import com.potrikaghor.ui.components.LiquidGlassTopOverlay
 import com.potrikaghor.ui.components.MotionTokens
 import com.potrikaghor.ui.components.PaperAvatar
 import com.potrikaghor.ui.components.SkeletonCard
@@ -258,7 +268,8 @@ fun PersonalHomeScreen(
     onOpenReader: (Paper, String, String) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenCoverage: () -> Unit = {}
+    onOpenCoverage: () -> Unit = {},
+    bottomBarPadding: Dp = 0.dp
 ) {
     val appState by appRepo.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -620,282 +631,71 @@ fun PersonalHomeScreen(
     val searchBtnInteraction = remember { MutableInteractionSource() }
     val refreshBtnInteraction = remember { MutableInteractionSource() }
     val glassStyle = LocalLiquidGlass.current
+    val density = LocalDensity.current
+    val pullToRefreshState = rememberPullToRefreshState()
 
-    Scaffold(
-        containerColor = Color.Transparent,
-        topBar = {
-            TopAppBar(
-                modifier = Modifier.graphicsLayer { alpha = headerAlpha },
-                title = {
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "পত্রিকাঘর",
-                                style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontSize = 21.sp,
-                                    lineHeight = 25.sp,
-                                    fontWeight = FontWeight.Black,
-                                    fontFamily = FontFamily.Serif
-                                )
-                            )
-                            Text(
-                                text = ".",
-                                color = FlagRed,
-                                style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontSize = 21.sp,
-                                    lineHeight = 25.sp,
-                                    fontWeight = FontWeight.Black,
-                                    fontFamily = FontFamily.Serif
-                                )
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Box(
-                                modifier = Modifier.liquidGlassCard(
-                                    shape = CircleShape,
-                                    style = glassStyle,
-                                    containerColor = glassStyle.activePillContainer,
-                                    borderWidth = 0.8.dp,
-                                    specularStrength = 0.85f
-                                )
-                            ) {
-                                Text(
-                                    text = "আমার নিউজ",
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontSize = 11.sp,
-                                        lineHeight = 14.sp
-                                    ),
-                                    color = glassStyle.activePillContent,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                        Text(
-                            text = BengaliUtils.bnToday(),
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 11.sp,
-                                lineHeight = 14.sp
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = onOpenSearch,
-                        interactionSource = searchBtnInteraction,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .pressScaleEffect(searchBtnInteraction, pressedScale = 0.90f)
-                            .liquidGlassCard(
-                                shape = CircleShape,
-                                style = glassStyle,
-                                containerColor = glassStyle.chipContainer,
-                                borderWidth = 0.85.dp
-                            )
-                    ) {
-                        Icon(Icons.Filled.Search, contentDescription = "অনুসন্ধান")
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    IconButton(
-                        onClick = { if (!isLoading) loadData(true) },
-                        enabled = !isLoading,
-                        interactionSource = refreshBtnInteraction,
-                        modifier = Modifier
-                            .testTag("home_refresh_button")
-                            .size(40.dp)
-                            .pressScaleEffect(refreshBtnInteraction, pressedScale = 0.90f)
-                            .liquidGlassCard(
-                                shape = CircleShape,
-                                style = glassStyle,
-                                containerColor = glassStyle.chipContainer,
-                                borderWidth = 0.85.dp
-                            )
-                    ) {
-                        Icon(
-                            Icons.Filled.Refresh,
-                            contentDescription = "রিফ্রেশ",
-                            modifier = Modifier.graphicsLayer { rotationZ = refreshRotation }
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = glassStyle.floatingContainer
-                )
-            )
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val headerHeightDp = if (headerHeightPx > 0) {
+        with(density) { headerHeightPx.toDp() }
+    } else {
+        statusBarTop + 148.dp
+    }
+    val bottomContentPadding = if (bottomBarPadding > 0.dp) {
+        bottomBarPadding + 14.dp
+    } else {
+        86.dp
+    }
+
+    val bodyState = resolveHomeBodyState(
+        isLoading = isLoading,
+        newsItems = newsItems,
+        loadedCategoryKey = loadedCategoryKey,
+        effectiveCatKey = effectiveCatKey,
+        errorMsg = errorMsg
+    )
+
+    val isScrolledUnderHeader by remember(listState, bodyState) {
+        derivedStateOf {
+            bodyState == HomeBodyState.CONTENT &&
+                (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 8)
         }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            // Category Chips Row
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                items(
-                    items = activeCategories.indices.toList(),
-                    key = { idx -> activeCategories[idx].id }
-                ) { idx ->
-                    val cat = activeCategories[idx]
-                    val isSelected = idx == selectedCategoryIndex
-                    HomeLiquidGlassChip(
-                        label = cat.label,
-                        selected = isSelected,
-                        onClick = {
-                            if (selectedCategoryIndex != idx) {
-                                stateHolder.saveScrollPosition(
-                                    categoryKey = effectiveCatKey,
-                                    feedMode = currentFeedMode,
-                                    index = listState.firstVisibleItemIndex,
-                                    offset = listState.firstVisibleItemScrollOffset
-                                )
-                                selectedCategoryIndex = idx
-                                stateHolder.selectedCategoryIndex = idx
-                            } else if (errorMsg != null || newsItems.isEmpty()) {
-                                loadData(true)
-                            }
-                        },
-                        shape = CircleShape,
-                        fontSize = 12.5.sp,
-                        reducedMotion = reducedMotion,
-                        glassStyle = glassStyle
-                    )
-                }
-            }
+    }
 
-            // Secondary Division / District Filter Chips when "স্থানীয়" ("local") is selected
-            AnimatedVisibility(visible = currentCat?.id == "local") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    items(
-                        items = BangladeshLocalRegions,
-                        key = { it.id }
-                    ) { region ->
-                        val isRegionSelected = region.id == selectedLocalRegionId
-                        HomeLiquidGlassChip(
-                            label = region.nameBn,
-                            selected = isRegionSelected,
-                            onClick = {
-                                if (selectedLocalRegionId != region.id) {
-                                    stateHolder.saveScrollPosition(
-                                        categoryKey = effectiveCatKey,
-                                        feedMode = currentFeedMode,
-                                        index = listState.firstVisibleItemIndex,
-                                        offset = listState.firstVisibleItemScrollOffset
-                                    )
-                                    selectedLocalRegionId = region.id
-                                    stateHolder.selectedLocalRegionId = region.id
-                                } else if (errorMsg != null || newsItems.isEmpty()) {
-                                    loadData(true)
-                                }
-                            },
-                            shape = CircleShape,
-                            fontSize = 11.5.sp,
-                            reducedMotion = reducedMotion,
-                            glassStyle = glassStyle,
-                            leadingIcon = if (region.isDivision) Icons.Filled.LocationOn else null,
-                            selectedContainerColor = glassStyle.activePillContainer,
-                            selectedContentColor = glassStyle.activePillContent
-                        )
-                    }
-                }
-            }
-
-            // Feed Mode Toggle Chips: প্রধান সংবাদ (Top Stories) | সর্বশেষ সংবাদ (Latest News)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val feedModes = remember {
-                    listOf(
-                        HomeFeedMode.TOP_STORIES to "প্রধান সংবাদ",
-                        HomeFeedMode.LATEST_NEWS to "সর্বশেষ সংবাদ"
-                    )
-                }
-                feedModes.forEach { (mode, modeLabel) ->
-                    val isModeSelected = currentFeedMode == mode
-                    val modeTestTag = if (mode == HomeFeedMode.TOP_STORIES) {
-                        "mode_chip_top_stories"
-                    } else {
-                        "mode_chip_latest_news"
-                    }
-                    HomeLiquidGlassChip(
-                        label = modeLabel,
-                        selected = isModeSelected,
-                        onClick = {
-                            if (currentFeedMode != mode) {
-                                stateHolder.saveScrollPosition(
-                                    categoryKey = effectiveCatKey,
-                                    feedMode = currentFeedMode,
-                                    index = listState.firstVisibleItemIndex,
-                                    offset = listState.firstVisibleItemScrollOffset
-                                )
-                                appRepo.setHomeFeedMode(mode)
-                            } else if (errorMsg != null || newsItems.isEmpty()) {
-                                loadData(true)
-                            }
-                        },
-                        shape = CircleShape,
-                        fontSize = 12.sp,
-                        reducedMotion = reducedMotion,
-                        glassStyle = glassStyle,
-                        modifier = Modifier.testTag(modeTestTag),
-                        leadingIcon = if (mode == HomeFeedMode.TOP_STORIES) {
-                            Icons.Filled.Bolt
-                        } else {
-                            Icons.Filled.Schedule
-                        },
-                        selectedContainerColor = glassStyle.activePillContainer,
-                        selectedContentColor = glassStyle.activePillContent,
-                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            if ((isBackgroundRefreshing || (isLoading && newsItems.isNotEmpty())) && !isManualRefreshing) {
-                LinearProgressIndicator(
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Layer 1 (Full-bleed scrolling feed): flows underneath the translucent top glass header
+        // and underneath the floating bottom NavCapsule.
+        PullToRefreshBox(
+            isRefreshing = isManualRefreshing,
+            onRefresh = { loadData(true) },
+            state = pullToRefreshState,
+            indicator = {
+                PullToRefreshDefaults.Indicator(
+                    state = pullToRefreshState,
+                    isRefreshing = isManualRefreshing,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.dp)
+                        .align(Alignment.TopCenter)
+                        .padding(top = headerHeightDp)
                 )
-            }
-
-            val bodyState = resolveHomeBodyState(
-                isLoading = isLoading,
-                newsItems = newsItems,
-                loadedCategoryKey = loadedCategoryKey,
-                effectiveCatKey = effectiveCatKey,
-                errorMsg = errorMsg
-            )
-
-            PullToRefreshBox(
-                isRefreshing = isManualRefreshing,
-                onRefresh = { loadData(true) },
-                modifier = Modifier.fillMaxSize()
-            ) {
-                Crossfade(
-                    targetState = bodyState,
-                    animationSpec = tween(
-                        durationMillis = if (reducedMotion) 0 else MotionTokens.NORMAL_MS,
-                        easing = FastOutSlowInEasing
-                    ),
-                    label = "homeBodyStateCrossfade"
-                ) { state ->
+            },
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Crossfade(
+                targetState = bodyState,
+                animationSpec = tween(
+                    durationMillis = if (reducedMotion) 0 else MotionTokens.NORMAL_MS,
+                    easing = FastOutSlowInEasing
+                ),
+                label = "homeBodyStateCrossfade"
+            ) { state ->
                 when (state) {
                     HomeBodyState.LOADING -> {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = 82.dp)
+                            contentPadding = PaddingValues(
+                                top = headerHeightDp + 4.dp,
+                                bottom = bottomContentPadding
+                            )
                         ) {
                             item(key = "home_branded_loader") {
                                 com.potrikaghor.ui.components.BrandedLoadingIndicator(
@@ -915,7 +715,11 @@ fun PersonalHomeScreen(
                             title = "সংবাদ পাওয়া যায়নি",
                             body = errorMsg ?: "",
                             actionLabel = "আবার চেষ্টা করুন",
-                            onAction = { loadData(true) }
+                            onAction = { loadData(true) },
+                            modifier = Modifier.padding(
+                                top = headerHeightDp + 16.dp,
+                                bottom = bottomContentPadding
+                            )
                         )
                     }
 
@@ -925,7 +729,11 @@ fun PersonalHomeScreen(
                             title = "কোনো সংবাদ পাওয়া যায়নি",
                             body = "এই বিভাগে বর্তমানে কোনো সংবাদ নেই।",
                             actionLabel = "আবার চেষ্টা করুন",
-                            onAction = { loadData(true) }
+                            onAction = { loadData(true) },
+                            modifier = Modifier.padding(
+                                top = headerHeightDp + 16.dp,
+                                bottom = bottomContentPadding
+                            )
                         )
                     }
 
@@ -955,7 +763,10 @@ fun PersonalHomeScreen(
                         LazyColumn(
                             state = listState,
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = 82.dp)
+                            contentPadding = PaddingValues(
+                                top = headerHeightDp + 4.dp,
+                                bottom = bottomContentPadding
+                            )
                         ) {
                             // 1. Continue reading recent paper card
                             if (recentPaper != null) {
@@ -1454,7 +1265,291 @@ fun PersonalHomeScreen(
                     }
                 }
             }
+        }
+
+        // Layer 2 (Floating Translucent Liquid Glass Header & Filter Chips Overlay):
+        // Scrolling feed cards glide softly underneath this frosted glass panel while all
+        // foreground typography, chips, and actions remain razor-sharp.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+        ) {
+            LiquidGlassTopOverlay(
+                isScrolled = isScrolledUnderHeader,
+                style = glassStyle,
+                cornerRadius = 22.dp,
+                borderWidth = 0.85.dp,
+                enableBlur = true,
+                blurRadius = 12.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { headerHeightPx = it.height }
+            ) {
+                TopAppBar(
+                    modifier = Modifier.graphicsLayer { alpha = headerAlpha },
+                    title = {
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "পত্রিকাঘর",
+                                    style = MaterialTheme.typography.headlineSmall.copy(
+                                        fontSize = 21.sp,
+                                        lineHeight = 25.sp,
+                                        fontWeight = FontWeight.Black,
+                                        fontFamily = FontFamily.Serif
+                                    )
+                                )
+                                Text(
+                                    text = ".",
+                                    color = FlagRed,
+                                    style = MaterialTheme.typography.headlineSmall.copy(
+                                        fontSize = 21.sp,
+                                        lineHeight = 25.sp,
+                                        fontWeight = FontWeight.Black,
+                                        fontFamily = FontFamily.Serif
+                                    )
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Box(
+                                    modifier = Modifier.liquidGlassCard(
+                                        shape = CircleShape,
+                                        style = glassStyle,
+                                        containerColor = glassStyle.activePillContainer,
+                                        borderWidth = 0.8.dp,
+                                        specularStrength = 0.85f
+                                    )
+                                ) {
+                                    Text(
+                                        text = "আমার নিউজ",
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontSize = 11.sp,
+                                            lineHeight = 14.sp
+                                        ),
+                                        color = glassStyle.activePillContent,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            Text(
+                                text = BengaliUtils.bnToday(),
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = onOpenSearch,
+                            interactionSource = searchBtnInteraction,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .pressScaleEffect(searchBtnInteraction, pressedScale = 0.90f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .liquidGlassCard(
+                                        shape = CircleShape,
+                                        style = glassStyle,
+                                        containerColor = glassStyle.headerChipContainer,
+                                        borderWidth = 0.85.dp
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Filled.Search, contentDescription = "অনুসন্ধান")
+                            }
+                        }
+                        IconButton(
+                            onClick = { if (!isLoading) loadData(true) },
+                            enabled = !isLoading,
+                            interactionSource = refreshBtnInteraction,
+                            modifier = Modifier
+                                .testTag("home_refresh_button")
+                                .size(48.dp)
+                                .pressScaleEffect(refreshBtnInteraction, pressedScale = 0.90f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .liquidGlassCard(
+                                        shape = CircleShape,
+                                        style = glassStyle,
+                                        containerColor = glassStyle.headerChipContainer,
+                                        borderWidth = 0.85.dp
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Filled.Refresh,
+                                    contentDescription = "রিফ্রেশ",
+                                    modifier = Modifier.graphicsLayer { rotationZ = refreshRotation }
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent
+                    )
+                )
+
+                // Category Chips Row
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    items(
+                        items = activeCategories.indices.toList(),
+                        key = { idx -> activeCategories[idx].id }
+                    ) { idx ->
+                        val cat = activeCategories[idx]
+                        val isSelected = idx == selectedCategoryIndex
+                        HomeLiquidGlassChip(
+                            label = cat.label,
+                            selected = isSelected,
+                            onClick = {
+                                if (selectedCategoryIndex != idx) {
+                                    stateHolder.saveScrollPosition(
+                                        categoryKey = effectiveCatKey,
+                                        feedMode = currentFeedMode,
+                                        index = listState.firstVisibleItemIndex,
+                                        offset = listState.firstVisibleItemScrollOffset
+                                    )
+                                    selectedCategoryIndex = idx
+                                    stateHolder.selectedCategoryIndex = idx
+                                } else if (errorMsg != null || newsItems.isEmpty()) {
+                                    loadData(true)
+                                }
+                            },
+                            shape = CircleShape,
+                            fontSize = 12.5.sp,
+                            reducedMotion = reducedMotion,
+                            glassStyle = glassStyle,
+                            unselectedContainerColor = glassStyle.headerChipContainer
+                        )
+                    }
+                }
+
+                // Secondary Division / District Filter Chips when "স্থানীয়" ("local") is selected
+                AnimatedVisibility(visible = currentCat?.id == "local") {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(
+                            items = BangladeshLocalRegions,
+                            key = { it.id }
+                        ) { region ->
+                            val isRegionSelected = region.id == selectedLocalRegionId
+                            HomeLiquidGlassChip(
+                                label = region.nameBn,
+                                selected = isRegionSelected,
+                                onClick = {
+                                    if (selectedLocalRegionId != region.id) {
+                                        stateHolder.saveScrollPosition(
+                                            categoryKey = effectiveCatKey,
+                                            feedMode = currentFeedMode,
+                                            index = listState.firstVisibleItemIndex,
+                                            offset = listState.firstVisibleItemScrollOffset
+                                        )
+                                        selectedLocalRegionId = region.id
+                                        stateHolder.selectedLocalRegionId = region.id
+                                    } else if (errorMsg != null || newsItems.isEmpty()) {
+                                        loadData(true)
+                                    }
+                                },
+                                shape = CircleShape,
+                                fontSize = 11.5.sp,
+                                reducedMotion = reducedMotion,
+                                glassStyle = glassStyle,
+                                leadingIcon = if (region.isDivision) Icons.Filled.LocationOn else null,
+                                selectedContainerColor = glassStyle.activePillContainer,
+                                selectedContentColor = glassStyle.activePillContent,
+                                unselectedContainerColor = glassStyle.headerChipContainer
+                            )
+                        }
+                    }
+                }
+
+                // Feed Mode Toggle Chips: প্রধান সংবাদ (Top Stories) | সর্বশেষ সংবাদ (Latest News)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val feedModes = remember {
+                        listOf(
+                            HomeFeedMode.TOP_STORIES to "প্রধান সংবাদ",
+                            HomeFeedMode.LATEST_NEWS to "সর্বশেষ সংবাদ"
+                        )
+                    }
+                    feedModes.forEach { (mode, modeLabel) ->
+                        val isModeSelected = currentFeedMode == mode
+                        val modeTestTag = if (mode == HomeFeedMode.TOP_STORIES) {
+                            "mode_chip_top_stories"
+                        } else {
+                            "mode_chip_latest_news"
+                        }
+                        HomeLiquidGlassChip(
+                            label = modeLabel,
+                            selected = isModeSelected,
+                            onClick = {
+                                if (currentFeedMode != mode) {
+                                    stateHolder.saveScrollPosition(
+                                        categoryKey = effectiveCatKey,
+                                        feedMode = currentFeedMode,
+                                        index = listState.firstVisibleItemIndex,
+                                        offset = listState.firstVisibleItemScrollOffset
+                                    )
+                                    appRepo.setHomeFeedMode(mode)
+                                } else if (errorMsg != null || newsItems.isEmpty()) {
+                                    loadData(true)
+                                }
+                            },
+                            shape = CircleShape,
+                            fontSize = 12.sp,
+                            reducedMotion = reducedMotion,
+                            glassStyle = glassStyle,
+                            modifier = Modifier.testTag(modeTestTag),
+                            leadingIcon = if (mode == HomeFeedMode.TOP_STORIES) {
+                                Icons.Filled.Bolt
+                            } else {
+                                Icons.Filled.Schedule
+                            },
+                            selectedContainerColor = glassStyle.activePillContainer,
+                            selectedContentColor = glassStyle.activePillContent,
+                            unselectedContainerColor = glassStyle.headerChipContainer,
+                            unselectedContentColor = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                if ((isBackgroundRefreshing || (isLoading && newsItems.isNotEmpty())) && !isManualRefreshing) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                    )
+                }
             }
+
+            // Soft optical edge separation skirt under the floating glass lip so scrolling news
+            // glides smoothly underneath without harsh visual collision.
+            LiquidGlassTopEdgeFeather(
+                isScrolled = isScrolledUnderHeader,
+                style = glassStyle,
+                height = 10.dp
+            )
         }
     }
 }

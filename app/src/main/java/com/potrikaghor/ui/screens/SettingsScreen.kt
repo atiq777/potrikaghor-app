@@ -105,11 +105,14 @@ import com.potrikaghor.LegalLinks
 import com.potrikaghor.data.AppStateRepository
 import com.potrikaghor.data.BreakingNewsNotifier
 import com.potrikaghor.data.NewsRepository
+import com.potrikaghor.ui.components.AccentPaletteGrid
+import com.potrikaghor.ui.components.CustomAccentColorDialog
 import com.potrikaghor.ui.components.MotionTokens
 import com.potrikaghor.ui.components.liquidGlassCard
 import com.potrikaghor.ui.components.pressScaleEffect
 import com.potrikaghor.ui.components.rememberReducedMotion
-import com.potrikaghor.ui.theme.AccentColors
+import com.potrikaghor.ui.theme.AccentPalettes
+import com.potrikaghor.ui.theme.CUSTOM_ACCENT_INDEX
 import com.potrikaghor.ui.theme.LiquidGlassStyle
 import com.potrikaghor.ui.theme.LocalLiquidGlass
 import com.potrikaghor.ui.util.BengaliUtils
@@ -128,6 +131,7 @@ fun SettingsScreen(
     var showRestoreDialog by remember { mutableStateOf(false) }
     var restoreCodeInput by remember { mutableStateOf("") }
     var showClearDataDialog by remember { mutableStateOf(false) }
+    var showCustomAccentDialog by remember { mutableStateOf(false) }
     var muteKeywordInput by remember { mutableStateOf("") }
 
     var hasNotifPermission by remember {
@@ -233,37 +237,41 @@ fun SettingsScreen(
                     )
 
                     Spacer(modifier = Modifier.height(16.dp))
-                    Text("অ্যাকসেন্ট রঙ", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        AccentColors.forEachIndexed { idx, color ->
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(color)
-                                    .clickable { appRepo.setAccent(idx) }
-                                    .border(
-                                        width = if (appState.accent == idx) 3.dp else 0.dp,
-                                        color = if (appState.accent == idx) MaterialTheme.colorScheme.onSurface else Color.Transparent,
-                                        shape = CircleShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (appState.accent == idx) {
-                                    Icon(
-                                        Icons.Filled.Check,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
+                    val activeAccentLabel = remember(appState.accent, appState.customAccentArgb) {
+                        if (appState.accent == CUSTOM_ACCENT_INDEX) {
+                            String.format("কাস্টম • #%06X", appState.customAccentArgb and 0xFFFFFF)
+                        } else {
+                            AccentPalettes.getOrElse(appState.accent) { AccentPalettes[0] }.nameBn
                         }
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "অ্যাকসেন্ট রঙ",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = activeAccentLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    AccentPaletteGrid(
+                        selectedIndex = appState.accent,
+                        customAccentColor = Color(appState.customAccentArgb),
+                        glassStyle = glassStyle,
+                        reducedMotion = reducedMotion,
+                        onSelectPreset = { idx -> appRepo.setAccent(idx) },
+                        onOpenCustomPicker = { showCustomAccentDialog = true }
+                    )
 
                     Spacer(modifier = Modifier.height(16.dp))
                     Row(
@@ -1048,6 +1056,19 @@ fun SettingsScreen(
                 TextButton(onClick = { showClearDataDialog = false }) {
                     Text("বাতিল")
                 }
+            }
+        )
+    }
+
+    // Custom Accent Color Dialog
+    if (showCustomAccentDialog) {
+        CustomAccentColorDialog(
+            initialColor = Color(appState.customAccentArgb),
+            glassStyle = glassStyle,
+            onDismiss = { showCustomAccentDialog = false },
+            onApply = { argb ->
+                appRepo.setCustomAccent(argb)
+                showCustomAccentDialog = false
             }
         )
     }

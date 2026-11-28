@@ -96,6 +96,7 @@ class MainActivity : ComponentActivity() {
                 themeMode = appState.themeMode,
                 themeStyle = appState.themeStyle,
                 accentIndex = appState.accent,
+                customAccentColor = ComposeColor(appState.customAccentArgb),
                 textScale = appState.textScale
             ) {
                 PotrikaghorApp(
@@ -288,12 +289,8 @@ fun PotrikaghorApp(
                         )
                     }
                 ) { paddingValues ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(paddingValues)
-                            .consumeWindowInsets(paddingValues)
-                    ) {
+                    val bottomBarHeight = paddingValues.calculateBottomPadding()
+                    Box(modifier = Modifier.fillMaxSize()) {
                         androidx.compose.animation.AnimatedContent(
                             targetState = selectedTab,
                             transitionSpec = {
@@ -321,34 +318,45 @@ fun PotrikaghorApp(
                             },
                             label = "tabTransition"
                         ) { tab ->
-                            when (tab) {
-                                0 -> PersonalHomeScreen(
+                            if (tab == 0) {
+                                PersonalHomeScreen(
                                     appRepo = appRepo,
                                     newsRepo = newsRepo,
                                     onOpenReader = { paper, url, title -> openReaderChecked(paper, url, title) },
                                     onOpenSearch = { currentScreen = Screen.Search },
                                     onOpenSettings = { selectedTab = 4 },
-                                    onOpenCoverage = { selectedTab = 1 }
+                                    onOpenCoverage = { selectedTab = 1 },
+                                    bottomBarPadding = bottomBarHeight
                                 )
-                                1 -> CoverageScreen(
-                                    appRepo = appRepo,
-                                    newsRepo = newsRepo,
-                                    onOpenReader = { paper, url, title -> openReaderChecked(paper, url, title) }
-                                )
-                                2 -> MyPapersScreen(
-                                    appRepo = appRepo,
-                                    onOpenReader = { paper, url -> openReaderChecked(paper, url) },
-                                    onAddPaper = { showAddPaperDialog = true },
-                                    onFixUrl = { paperToFixUrl = it }
-                                )
-                                3 -> BookmarksScreen(
-                                    appRepo = appRepo,
-                                    onOpenReader = { paper, url, title -> openReaderChecked(paper, url, title) }
-                                )
-                                4 -> SettingsScreen(
-                                    appRepo = appRepo,
-                                    newsRepo = newsRepo
-                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(paddingValues)
+                                        .consumeWindowInsets(paddingValues)
+                                ) {
+                                    when (tab) {
+                                        1 -> CoverageScreen(
+                                            appRepo = appRepo,
+                                            newsRepo = newsRepo,
+                                            onOpenReader = { paper, url, title -> openReaderChecked(paper, url, title) }
+                                        )
+                                        2 -> MyPapersScreen(
+                                            appRepo = appRepo,
+                                            onOpenReader = { paper, url -> openReaderChecked(paper, url) },
+                                            onAddPaper = { showAddPaperDialog = true },
+                                            onFixUrl = { paperToFixUrl = it }
+                                        )
+                                        3 -> BookmarksScreen(
+                                            appRepo = appRepo,
+                                            onOpenReader = { paper, url, title -> openReaderChecked(paper, url, title) }
+                                        )
+                                        4 -> SettingsScreen(
+                                            appRepo = appRepo,
+                                            newsRepo = newsRepo
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
