@@ -38,6 +38,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
@@ -73,6 +74,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -649,21 +651,21 @@ fun PersonalHomeScreen(
                             Spacer(modifier = Modifier.width(6.dp))
                             Box(
                                 modifier = Modifier.liquidGlassCard(
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = CircleShape,
                                     style = glassStyle,
                                     containerColor = glassStyle.activePillContainer,
-                                    borderWidth = 0.75.dp,
-                                    specularStrength = 0.75f
+                                    borderWidth = 0.8.dp,
+                                    specularStrength = 0.85f
                                 )
                             ) {
                                 Text(
                                     text = "আমার নিউজ",
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontSize = 11.sp,
                                         lineHeight = 14.sp
                                     ),
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = glassStyle.activePillContent,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -686,10 +688,10 @@ fun PersonalHomeScreen(
                             .size(40.dp)
                             .pressScaleEffect(searchBtnInteraction, pressedScale = 0.90f)
                             .liquidGlassCard(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = CircleShape,
                                 style = glassStyle,
                                 containerColor = glassStyle.chipContainer,
-                                borderWidth = 0.8.dp
+                                borderWidth = 0.85.dp
                             )
                     ) {
                         Icon(Icons.Filled.Search, contentDescription = "অনুসন্ধান")
@@ -704,10 +706,10 @@ fun PersonalHomeScreen(
                             .size(40.dp)
                             .pressScaleEffect(refreshBtnInteraction, pressedScale = 0.90f)
                             .liquidGlassCard(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = CircleShape,
                                 style = glassStyle,
                                 containerColor = glassStyle.chipContainer,
-                                borderWidth = 0.8.dp
+                                borderWidth = 0.85.dp
                             )
                     ) {
                         Icon(
@@ -758,7 +760,7 @@ fun PersonalHomeScreen(
                                 loadData(true)
                             }
                         },
-                        shape = RoundedCornerShape(18.dp),
+                        shape = CircleShape,
                         fontSize = 12.5.sp,
                         reducedMotion = reducedMotion,
                         glassStyle = glassStyle
@@ -794,15 +796,13 @@ fun PersonalHomeScreen(
                                     loadData(true)
                                 }
                             },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = CircleShape,
                             fontSize = 11.5.sp,
                             reducedMotion = reducedMotion,
                             glassStyle = glassStyle,
                             leadingIcon = if (region.isDivision) Icons.Filled.LocationOn else null,
-                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer.copy(
-                                alpha = if (glassStyle.isDark) 0.86f else 0.92f
-                            ),
-                            selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                            selectedContainerColor = glassStyle.activePillContainer,
+                            selectedContentColor = glassStyle.activePillContent
                         )
                     }
                 }
@@ -845,7 +845,7 @@ fun PersonalHomeScreen(
                                 loadData(true)
                             }
                         },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = CircleShape,
                         fontSize = 12.sp,
                         reducedMotion = reducedMotion,
                         glassStyle = glassStyle,
@@ -856,7 +856,7 @@ fun PersonalHomeScreen(
                             Icons.Filled.Schedule
                         },
                         selectedContainerColor = glassStyle.activePillContainer,
-                        selectedContentColor = MaterialTheme.colorScheme.primary,
+                        selectedContentColor = glassStyle.activePillContent,
                         unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -973,10 +973,10 @@ fun PersonalHomeScreen(
                                                 .padding(horizontal = 14.dp, vertical = 4.dp)
                                                 .pressScaleEffect(continueInteraction, pressedScale = 0.985f)
                                                 .liquidGlassCard(
-                                                    shape = RoundedCornerShape(14.dp),
+                                                    shape = RoundedCornerShape(18.dp),
                                                     style = glassStyle,
                                                     containerColor = glassStyle.activePillContainer,
-                                                    borderWidth = 0.9.dp
+                                                    borderWidth = 0.85.dp
                                                 )
                                                 .clickable(
                                                     interactionSource = continueInteraction,
@@ -998,7 +998,7 @@ fun PersonalHomeScreen(
                                                             fontSize = 11.sp,
                                                             lineHeight = 14.sp
                                                         ),
-                                                        color = MaterialTheme.colorScheme.primary,
+                                                        color = glassStyle.activePillContent,
                                                         fontWeight = FontWeight.Bold
                                                     )
                                                     Text(
@@ -1151,10 +1151,10 @@ fun PersonalHomeScreen(
                                                             .width(240.dp)
                                                             .pressScaleEffect(briefingInteraction, pressedScale = 0.982f)
                                                             .liquidGlassCard(
-                                                                shape = RoundedCornerShape(16.dp),
+                                                                shape = RoundedCornerShape(18.dp),
                                                                 style = glassStyle,
                                                                 containerColor = glassStyle.cardContainer,
-                                                                borderWidth = 0.9.dp
+                                                                borderWidth = 0.85.dp
                                                             )
                                                             .clickable(
                                                                 interactionSource = briefingInteraction,
@@ -1171,7 +1171,7 @@ fun PersonalHomeScreen(
                                                                 paper = paper,
                                                                 newsRepo = newsRepo,
                                                                 fallbackItems = fallbackItems,
-                                                                shape = RoundedCornerShape(10.dp),
+                                                                shape = RoundedCornerShape(12.dp),
                                                                 fallbackAvatarSize = 34.dp,
                                                                 modifier = Modifier
                                                                     .fillMaxWidth()
@@ -1268,10 +1268,10 @@ fun PersonalHomeScreen(
                                             .fillMaxWidth()
                                             .padding(horizontal = 14.dp, vertical = 6.dp)
                                             .liquidGlassCard(
-                                                shape = RoundedCornerShape(16.dp),
+                                                shape = RoundedCornerShape(18.dp),
                                                 style = glassStyle,
                                                 containerColor = glassStyle.cardContainer,
-                                                borderWidth = 0.9.dp
+                                                borderWidth = 0.85.dp
                                             )
                                     ) {
                                         Column(modifier = Modifier.padding(12.dp)) {
@@ -1525,16 +1525,14 @@ private fun HomeLiquidGlassChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
-    shape: RoundedCornerShape,
+    shape: Shape = CircleShape,
     fontSize: TextUnit,
     reducedMotion: Boolean,
     glassStyle: LiquidGlassStyle,
     modifier: Modifier = Modifier,
     leadingIcon: ImageVector? = null,
-    selectedContainerColor: Color = MaterialTheme.colorScheme.primary.copy(
-        alpha = if (glassStyle.isDark) 0.90f else 0.95f
-    ),
-    selectedContentColor: Color = MaterialTheme.colorScheme.onPrimary,
+    selectedContainerColor: Color = glassStyle.activePillContainer,
+    selectedContentColor: Color = glassStyle.activePillContent,
     unselectedContainerColor: Color = glassStyle.chipContainer,
     unselectedContentColor: Color = MaterialTheme.colorScheme.onSurface
 ) {
@@ -1566,7 +1564,7 @@ private fun HomeLiquidGlassChip(
                 style = glassStyle,
                 containerColor = chipBg,
                 borderWidth = 0.85.dp,
-                specularStrength = if (selected) 0.95f else 0.85f
+                specularStrength = if (selected) 1.0f else 0.85f
             )
             .clickable(
                 interactionSource = chipInteraction,
@@ -1642,10 +1640,10 @@ fun LeadStoryCard(
             .padding(horizontal = 14.dp, vertical = 4.dp)
             .pressScaleEffect(cardInteraction, pressedScale = 0.986f)
             .liquidGlassCard(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 style = glassStyle,
                 containerColor = glassStyle.cardContainer,
-                borderWidth = 0.9.dp
+                borderWidth = 0.85.dp
             )
             .clickable(
                 interactionSource = cardInteraction,
@@ -1661,7 +1659,7 @@ fun LeadStoryCard(
                 paper = paper,
                 newsRepo = newsRepo,
                 fallbackItems = siblingItems,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
                 fallbackAvatarSize = 42.dp,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1716,18 +1714,18 @@ fun LeadStoryCard(
                 Spacer(modifier = Modifier.weight(1f))
                 Box(
                     modifier = Modifier.liquidGlassCard(
-                        shape = RoundedCornerShape(7.dp),
+                        shape = CircleShape,
                         style = glassStyle,
-                        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(
-                            alpha = if (glassStyle.isDark) 0.72f else 0.84f
+                        containerColor = MaterialTheme.colorScheme.tertiary.copy(
+                            alpha = if (glassStyle.isDark) 0.24f else 0.14f
                         ),
-                        borderWidth = 0.75.dp,
-                        specularStrength = 0.75f
+                        borderWidth = 0.8.dp,
+                        specularStrength = 0.85f
                     )
                 ) {
                     Text(
                         text = badgeLabel,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 10.sp,
                             lineHeight = 13.sp
@@ -1764,11 +1762,11 @@ fun LeadStoryCard(
                     modifier = Modifier
                         .pressScaleEffect(expandInteraction, pressedScale = 0.96f)
                         .liquidGlassCard(
-                            shape = RoundedCornerShape(9.dp),
+                            shape = CircleShape,
                             style = glassStyle,
                             containerColor = glassStyle.activePillContainer,
                             borderWidth = 0.8.dp,
-                            specularStrength = 0.8f
+                            specularStrength = 0.85f
                         )
                         .clickable(
                             interactionSource = expandInteraction,
@@ -1776,7 +1774,7 @@ fun LeadStoryCard(
                         ) { expanded = !expanded }
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.5.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
@@ -1785,7 +1783,7 @@ fun LeadStoryCard(
                                 fontSize = 10.5.sp,
                                 lineHeight = 14.sp
                             ),
-                            color = MaterialTheme.colorScheme.primary,
+                            color = glassStyle.activePillContent,
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(modifier = Modifier.width(3.dp))
@@ -1795,7 +1793,7 @@ fun LeadStoryCard(
                             modifier = Modifier
                                 .size(14.dp)
                                 .graphicsLayer { rotationZ = arrowRotation },
-                            tint = MaterialTheme.colorScheme.primary
+                            tint = glassStyle.activePillContent
                         )
                     }
                 }
@@ -1932,10 +1930,10 @@ fun SmartStoryCard(
             .padding(horizontal = 14.dp, vertical = 4.dp)
             .pressScaleEffect(cardInteraction, pressedScale = 0.985f)
             .liquidGlassCard(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 style = glassStyle,
                 containerColor = glassStyle.cardContainer,
-                borderWidth = 0.9.dp
+                borderWidth = 0.85.dp
             )
             .clickable(
                 interactionSource = cardInteraction,
@@ -2028,7 +2026,7 @@ fun SmartStoryCard(
                     paper = paper,
                     newsRepo = newsRepo,
                     fallbackItems = siblingItems,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
                     fallbackAvatarSize = 30.dp,
                     modifier = Modifier
                         .width(90.dp)
@@ -2044,11 +2042,11 @@ fun SmartStoryCard(
                     modifier = Modifier
                         .pressScaleEffect(expandInteraction, pressedScale = 0.96f)
                         .liquidGlassCard(
-                            shape = RoundedCornerShape(9.dp),
+                            shape = CircleShape,
                             style = glassStyle,
                             containerColor = glassStyle.activePillContainer,
                             borderWidth = 0.8.dp,
-                            specularStrength = 0.8f
+                            specularStrength = 0.85f
                         )
                         .clickable(
                             interactionSource = expandInteraction,
@@ -2056,7 +2054,7 @@ fun SmartStoryCard(
                         ) { expanded = !expanded }
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.5.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
@@ -2065,7 +2063,7 @@ fun SmartStoryCard(
                                 fontSize = 10.5.sp,
                                 lineHeight = 14.sp
                             ),
-                            color = MaterialTheme.colorScheme.primary,
+                            color = glassStyle.activePillContent,
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(modifier = Modifier.width(3.dp))
@@ -2075,7 +2073,7 @@ fun SmartStoryCard(
                             modifier = Modifier
                                 .size(14.dp)
                                 .graphicsLayer { rotationZ = arrowRotation },
-                            tint = MaterialTheme.colorScheme.primary
+                            tint = glassStyle.activePillContent
                         )
                     }
                 }

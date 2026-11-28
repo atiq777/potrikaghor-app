@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Hub
@@ -395,10 +396,10 @@ fun CoverageScreen(
                             .size(40.dp)
                             .pressScaleEffect(refreshInteraction, pressedScale = 0.90f)
                             .liquidGlassCard(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = CircleShape,
                                 style = glassStyle,
                                 containerColor = glassStyle.chipContainer,
-                                borderWidth = 0.8.dp
+                                borderWidth = 0.85.dp
                             )
                     ) {
                         Icon(
@@ -580,7 +581,7 @@ private fun CoverageGlassEditionSwitch(
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 6.dp)
             .liquidGlassCard(
-                shape = RoundedCornerShape(18.dp),
+                shape = CircleShape,
                 style = glassStyle,
                 containerColor = glassStyle.chipContainer,
                 borderWidth = 0.85.dp,
@@ -599,11 +600,8 @@ private fun CoverageGlassEditionSwitch(
         options.forEach { (targetIntl, label) ->
             val isSelected = isIntl == targetIntl
             val tabInteraction = remember(targetIntl) { MutableInteractionSource() }
-            val activeBg = MaterialTheme.colorScheme.primary.copy(
-                alpha = if (glassStyle.isDark) 0.90f else 0.95f
-            )
             val tabBg by animateColorAsState(
-                targetValue = if (isSelected) activeBg else Color.Transparent,
+                targetValue = if (isSelected) glassStyle.activePillContainer else Color.Transparent,
                 animationSpec = tween(
                     durationMillis = if (reducedMotion) 0 else MotionTokens.NORMAL_MS,
                     easing = FastOutSlowInEasing
@@ -612,7 +610,7 @@ private fun CoverageGlassEditionSwitch(
             )
             val tabTextColor by animateColorAsState(
                 targetValue = if (isSelected) {
-                    MaterialTheme.colorScheme.onPrimary
+                    glassStyle.activePillContent
                 } else {
                     MaterialTheme.colorScheme.onSurface
                 },
@@ -632,14 +630,14 @@ private fun CoverageGlassEditionSwitch(
                     .then(
                         if (isSelected) {
                             Modifier.liquidGlassCard(
-                                shape = RoundedCornerShape(14.dp),
+                                shape = CircleShape,
                                 style = glassStyle,
                                 containerColor = tabBg,
-                                borderWidth = 0.8.dp,
-                                specularStrength = 0.95f
+                                borderWidth = 0.85.dp,
+                                specularStrength = 1.0f
                             )
                         } else {
-                            Modifier.clip(RoundedCornerShape(14.dp))
+                            Modifier.clip(CircleShape)
                         }
                     )
                     .clickable(
@@ -682,10 +680,10 @@ fun CoverageDetailCard(
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 4.5.dp)
             .liquidGlassCard(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 style = glassStyle,
                 containerColor = glassStyle.cardContainer,
-                borderWidth = 0.9.dp
+                borderWidth = 0.85.dp
             )
     ) {
         Column(modifier = Modifier.padding(11.dp)) {
@@ -696,22 +694,22 @@ fun CoverageDetailCard(
             ) {
                 Box(
                     modifier = Modifier.liquidGlassCard(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = CircleShape,
                         style = glassStyle,
                         containerColor = glassStyle.activePillContainer,
-                        borderWidth = 0.75.dp,
-                        specularStrength = 0.75f
+                        borderWidth = 0.8.dp,
+                        specularStrength = 0.85f
                     )
                 ) {
                     Text(
                         text = "${BengaliUtils.bnDigits(coverage.count)}টি পত্রিকায় কভার হয়েছে",
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 10.5.sp,
                             lineHeight = 14.sp
                         ),
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        color = glassStyle.activePillContent
                     )
                 }
 

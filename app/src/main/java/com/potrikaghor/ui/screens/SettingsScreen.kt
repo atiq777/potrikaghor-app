@@ -393,15 +393,17 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .pressScaleEffect(badgeInteraction, pressedScale = 0.94f)
                                 .liquidGlassCard(
-                                    shape = RoundedCornerShape(9.dp),
+                                    shape = CircleShape,
                                     style = glassStyle,
                                     containerColor = if (hasNotifPermission) {
                                         glassStyle.activePillContainer
                                     } else {
-                                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
+                                        MaterialTheme.colorScheme.error.copy(
+                                            alpha = if (glassStyle.isDark) 0.24f else 0.14f
+                                        )
                                     },
                                     borderWidth = 0.8.dp,
-                                    specularStrength = 0.8f
+                                    specularStrength = 0.85f
                                 )
                                 .clickable(
                                     interactionSource = badgeInteraction,
@@ -414,11 +416,11 @@ fun SettingsScreen(
                         ) {
                             Text(
                                 text = if (hasNotifPermission) "সক্রিয়" else "অনুমতি দিন",
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = if (hasNotifPermission) {
-                                    MaterialTheme.colorScheme.primary
+                                    glassStyle.activePillContent
                                 } else {
                                     MaterialTheme.colorScheme.error
                                 }
@@ -486,7 +488,7 @@ fun SettingsScreen(
                             },
                             enabled = !isTestingNotification,
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = CircleShape
                         ) {
                             if (isTestingNotification) {
                                 com.potrikaghor.ui.components.PotrikaGhorLoader(
@@ -530,7 +532,7 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f),
                             placeholder = { Text("শব্দ লিখুন (যেমন: তারকা, গুজব)", fontSize = 13.sp) },
                             singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(20.dp),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedContainerColor = glassStyle.cardContainer,
                                 unfocusedContainerColor = glassStyle.chipContainer,
@@ -549,7 +551,7 @@ fun SettingsScreen(
                                     Toast.makeText(context, "অন্তত ২ অক্ষরের শব্দ লিখুন", Toast.LENGTH_SHORT).show()
                                 }
                             },
-                            shape = RoundedCornerShape(12.dp)
+                            shape = CircleShape
                         ) {
                             Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
@@ -1062,10 +1064,10 @@ private fun SettingsGlassSectionCard(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
             .liquidGlassCard(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(20.dp),
                 style = glassStyle,
                 containerColor = glassStyle.cardContainer,
-                borderWidth = 0.9.dp
+                borderWidth = 0.85.dp
             )
     ) {
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
@@ -1092,7 +1094,7 @@ private fun SettingsGlassSegmentedRow(
         modifier = Modifier
             .fillMaxWidth()
             .liquidGlassCard(
-                shape = RoundedCornerShape(16.dp),
+                shape = CircleShape,
                 style = glassStyle,
                 containerColor = glassStyle.chipContainer,
                 borderWidth = 0.85.dp,
@@ -1105,11 +1107,8 @@ private fun SettingsGlassSegmentedRow(
         options.forEach { (key, label) ->
             val isSelected = selectedKey == key
             val tabInteraction = remember(key) { MutableInteractionSource() }
-            val activeBg = MaterialTheme.colorScheme.primary.copy(
-                alpha = if (glassStyle.isDark) 0.90f else 0.95f
-            )
             val tabBg by animateColorAsState(
-                targetValue = if (isSelected) activeBg else Color.Transparent,
+                targetValue = if (isSelected) glassStyle.activePillContainer else Color.Transparent,
                 animationSpec = tween(
                     durationMillis = if (reducedMotion) 0 else MotionTokens.NORMAL_MS,
                     easing = FastOutSlowInEasing
@@ -1118,7 +1117,7 @@ private fun SettingsGlassSegmentedRow(
             )
             val tabTextColor by animateColorAsState(
                 targetValue = if (isSelected) {
-                    MaterialTheme.colorScheme.onPrimary
+                    glassStyle.activePillContent
                 } else {
                     MaterialTheme.colorScheme.onSurface
                 },
@@ -1138,14 +1137,14 @@ private fun SettingsGlassSegmentedRow(
                     .then(
                         if (isSelected) {
                             Modifier.liquidGlassCard(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = CircleShape,
                                 style = glassStyle,
                                 containerColor = tabBg,
-                                borderWidth = 0.8.dp,
-                                specularStrength = 0.95f
+                                borderWidth = 0.85.dp,
+                                specularStrength = 1.0f
                             )
                         } else {
-                            Modifier.clip(RoundedCornerShape(12.dp))
+                            Modifier.clip(CircleShape)
                         }
                     )
                     .clickable(
@@ -1182,7 +1181,7 @@ private fun SettingsGlassChip(
 ) {
     val chipInteraction = remember { MutableInteractionSource() }
     val targetBg = if (selected) {
-        MaterialTheme.colorScheme.primary.copy(alpha = if (glassStyle.isDark) 0.90f else 0.95f)
+        glassStyle.activePillContainer
     } else {
         glassStyle.chipContainer
     }
@@ -1196,7 +1195,7 @@ private fun SettingsGlassChip(
     )
     val chipText by animateColorAsState(
         targetValue = if (selected) {
-            MaterialTheme.colorScheme.onPrimary
+            glassStyle.activePillContent
         } else {
             MaterialTheme.colorScheme.onSurface
         },
@@ -1213,11 +1212,11 @@ private fun SettingsGlassChip(
             .semantics { this.selected = selected }
             .pressScaleEffect(chipInteraction, pressedScale = 0.95f)
             .liquidGlassCard(
-                shape = RoundedCornerShape(14.dp),
+                shape = CircleShape,
                 style = glassStyle,
                 containerColor = chipBg,
                 borderWidth = 0.85.dp,
-                specularStrength = if (selected) 0.95f else 0.85f
+                specularStrength = if (selected) 1.0f else 0.85f
             )
             .clickable(
                 interactionSource = chipInteraction,

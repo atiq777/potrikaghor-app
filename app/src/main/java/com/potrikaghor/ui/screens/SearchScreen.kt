@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -130,10 +131,8 @@ private fun SearchLiquidGlassChip(
     reducedMotion: Boolean,
     glassStyle: LiquidGlassStyle,
     onClick: () -> Unit,
-    selectedContainerColor: Color = MaterialTheme.colorScheme.primary.copy(
-        alpha = if (glassStyle.isDark) 0.90f else 0.95f
-    ),
-    selectedContentColor: Color = MaterialTheme.colorScheme.onPrimary,
+    selectedContainerColor: Color = glassStyle.activePillContainer,
+    selectedContentColor: Color = glassStyle.activePillContent,
     unselectedContainerColor: Color = glassStyle.chipContainer,
     unselectedContentColor: Color = MaterialTheme.colorScheme.onSurface
 ) {
@@ -161,11 +160,11 @@ private fun SearchLiquidGlassChip(
             .semantics { this.selected = selected }
             .pressScaleEffect(chipInteraction, pressedScale = 0.95f)
             .liquidGlassCard(
-                shape = RoundedCornerShape(14.dp),
+                shape = CircleShape,
                 style = glassStyle,
                 containerColor = chipBg,
                 borderWidth = 0.85.dp,
-                specularStrength = if (selected) 0.95f else 0.85f
+                specularStrength = if (selected) 1.0f else 0.85f
             )
             .clickable(
                 interactionSource = chipInteraction,
@@ -224,7 +223,7 @@ private fun SearchPlaceChips(
                 reducedMotion = reducedMotion,
                 glassStyle = glassStyle,
                 unselectedContainerColor = glassStyle.activePillContainer,
-                unselectedContentColor = MaterialTheme.colorScheme.primary,
+                unselectedContentColor = glassStyle.activePillContent,
                 onClick = onTrailingClick
             )
         }
@@ -383,10 +382,10 @@ fun SearchScreen(
                             .size(40.dp)
                             .pressScaleEffect(backBtnInteraction, pressedScale = 0.90f)
                             .liquidGlassCard(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = CircleShape,
                                 style = glassStyle,
                                 containerColor = glassStyle.chipContainer,
-                                borderWidth = 0.8.dp
+                                borderWidth = 0.85.dp
                             )
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "ফিরে যান")
@@ -435,7 +434,7 @@ fun SearchScreen(
                     }
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(24.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = glassStyle.cardContainer,
                     unfocusedContainerColor = glassStyle.chipContainer,
@@ -459,10 +458,10 @@ fun SearchScreen(
                         .padding(horizontal = 14.dp, vertical = 4.dp)
                         .testTag("search_history_dropdown")
                         .liquidGlassCard(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(20.dp),
                             style = glassStyle,
                             containerColor = glassStyle.floatingContainer,
-                            borderWidth = 0.9.dp
+                            borderWidth = 0.85.dp
                         )
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -697,10 +696,10 @@ fun SearchScreen(
                                             .padding(horizontal = 14.dp, vertical = 4.dp)
                                             .pressScaleEffect(resultInteraction, pressedScale = 0.985f)
                                             .liquidGlassCard(
-                                                shape = RoundedCornerShape(16.dp),
+                                                shape = RoundedCornerShape(18.dp),
                                                 style = glassStyle,
                                                 containerColor = glassStyle.cardContainer,
-                                                borderWidth = 0.9.dp
+                                                borderWidth = 0.85.dp
                                             )
                                             .clickable(
                                                 interactionSource = resultInteraction,

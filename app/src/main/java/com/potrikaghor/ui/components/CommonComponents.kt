@@ -715,22 +715,17 @@ fun NavCapsule(
     val glassStyle = LocalLiquidGlass.current
     val colorScheme = MaterialTheme.colorScheme
     val reducedMotion = rememberReducedMotion()
-    val capsuleShape = RoundedCornerShape(28.dp)
-    val pillShape = RoundedCornerShape(22.dp)
+    val capsuleShape = CircleShape
+    val pillShape = CircleShape
 
     val unselectedTint = if (glassStyle.isDark) {
         Color.White.copy(alpha = 0.74f)
     } else {
         colorScheme.onSurface.copy(alpha = 0.72f)
     }
-    val selectedPillBase = colorScheme.primary.copy(
-        alpha = if (glassStyle.isDark) 0.88f else 0.94f
-    )
-    val selectedRimHighlight = if (glassStyle.isDark) {
-        Color.White.copy(alpha = 0.34f)
-    } else {
-        Color.White.copy(alpha = 0.58f)
-    }
+    val selectedPillBase = glassStyle.activePillContainer
+    val selectedRimTop = glassStyle.rimTopStart
+    val selectedRimMid = glassStyle.rimMid
 
     Box(
         modifier = modifier
@@ -745,10 +740,10 @@ fun NavCapsule(
             shape = capsuleShape,
             style = glassStyle,
             containerColor = glassStyle.floatingContainer,
-            borderWidth = 1.dp,
-            shadowElevation = 10.dp,
+            borderWidth = 0.95.dp,
+            shadowElevation = 6.dp,
             enableBlur = true,
-            blurRadius = 14.dp
+            blurRadius = 12.dp
         ) {
             Row(
                 modifier = Modifier
@@ -786,7 +781,7 @@ fun NavCapsule(
                         label = "navPillBorderAlpha"
                     )
                     val tint by animateColorAsState(
-                        targetValue = if (isSelected) colorScheme.onPrimary else unselectedTint,
+                        targetValue = if (isSelected) glassStyle.activePillContent else unselectedTint,
                         animationSpec = if (reducedMotion) {
                             snap()
                         } else {
@@ -815,8 +810,8 @@ fun NavCapsule(
                             width = 0.85.dp,
                             brush = Brush.linearGradient(
                                 colors = listOf(
-                                    selectedRimHighlight.copy(alpha = selectedRimHighlight.alpha * pillBorderAlpha),
-                                    Color.White.copy(alpha = 0.10f * pillBorderAlpha)
+                                    selectedRimTop.copy(alpha = selectedRimTop.alpha * pillBorderAlpha),
+                                    selectedRimMid.copy(alpha = selectedRimMid.alpha * pillBorderAlpha)
                                 )
                             )
                         )
@@ -848,11 +843,14 @@ fun NavCapsule(
                                         drawRect(
                                             brush = Brush.verticalGradient(
                                                 colors = listOf(
-                                                    Color.White.copy(alpha = 0.22f * pillBorderAlpha),
+                                                    glassStyle.topEdgeHighlight.copy(
+                                                        alpha = (glassStyle.topEdgeHighlight.alpha * 0.30f * pillBorderAlpha)
+                                                            .coerceIn(0f, 1f)
+                                                    ),
                                                     Color.Transparent
                                                 ),
                                                 startY = 0f,
-                                                endY = size.height * 0.55f
+                                                endY = size.height * 0.42f
                                             )
                                         )
                                     }
@@ -970,6 +968,7 @@ fun EmptyState(
     onAction: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val glassStyle = LocalLiquidGlass.current
     SubtleContentReveal(
         visibleKey = title,
         durationMillis = MotionTokens.NORMAL_MS,
@@ -983,14 +982,18 @@ fun EmptyState(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.primaryContainer
+            Box(
+                modifier = Modifier.liquidGlassCard(
+                    shape = RoundedCornerShape(18.dp),
+                    style = glassStyle,
+                    containerColor = glassStyle.activePillContainer,
+                    borderWidth = 0.85.dp
+                )
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = glassStyle.activePillContent,
                     modifier = Modifier
                         .padding(14.dp)
                         .size(34.dp)
@@ -1019,7 +1022,7 @@ fun EmptyState(
                     onClick = onAction,
                     interactionSource = btnInteraction,
                     modifier = Modifier.pressScaleEffect(btnInteraction, pressedScale = 0.96f),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = CircleShape
                 ) {
                     Text(actionLabel)
                 }
@@ -1031,6 +1034,7 @@ fun EmptyState(
 @Composable
 fun SkeletonCard(modifier: Modifier = Modifier) {
     val reducedMotion = rememberReducedMotion()
+    val glassStyle = LocalLiquidGlass.current
     val alpha = if (reducedMotion) {
         0.38f
     } else {
@@ -1047,33 +1051,39 @@ fun SkeletonCard(modifier: Modifier = Modifier) {
         animatedAlpha
     }
 
-    Card(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = alpha))
+            .padding(horizontal = 14.dp, vertical = 4.dp)
+            .liquidGlassCard(
+                shape = RoundedCornerShape(18.dp),
+                style = glassStyle,
+                containerColor = glassStyle.cardContainer.copy(
+                    alpha = (glassStyle.cardContainer.alpha * (0.65f + 0.55f * alpha)).coerceIn(0.22f, 0.72f)
+                ),
+                borderWidth = 0.85.dp
+            )
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(0.4f)
                     .height(12.dp)
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.16f), CircleShape)
             )
             Spacer(modifier = Modifier.height(8.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth(0.9f)
                     .height(16.dp)
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.16f), CircleShape)
             )
             Spacer(modifier = Modifier.height(5.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth(0.6f)
                     .height(16.dp)
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.16f), CircleShape)
             )
         }
     }

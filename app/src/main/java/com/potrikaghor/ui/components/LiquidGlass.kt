@@ -38,10 +38,10 @@ import com.potrikaghor.ui.theme.LocalLiquidGlass
  */
 @Composable
 fun Modifier.liquidGlassCard(
-    shape: Shape = RoundedCornerShape(16.dp),
+    shape: Shape = RoundedCornerShape(18.dp),
     style: LiquidGlassStyle = LocalLiquidGlass.current,
     containerColor: Color = style.cardContainer,
-    borderWidth: Dp = 0.9.dp,
+    borderWidth: Dp = 0.85.dp,
     specularStrength: Float = 1f
 ): Modifier {
     val reducedMotion = rememberReducedMotion()
@@ -70,13 +70,28 @@ fun Modifier.liquidGlassCard(
                         0.0f to style.specularStart.copy(
                             alpha = (style.specularStart.alpha * effectiveSpecular).coerceIn(0f, 1f)
                         ),
-                        0.38f to style.specularMid.copy(
+                        0.26f to style.specularMid.copy(
                             alpha = (style.specularMid.alpha * effectiveSpecular).coerceIn(0f, 1f)
                         ),
-                        1.0f to style.specularEnd
+                        0.62f to style.specularEnd
                     ),
                     start = Offset.Zero,
-                    end = Offset(size.width * 0.78f, size.height * 0.85f)
+                    end = Offset(size.width * 0.65f, size.height * 0.55f)
+                )
+            } else {
+                null
+            }
+
+            val topCausticBrush = if (effectiveSpecular > 0.01f) {
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to style.topEdgeHighlight.copy(
+                            alpha = (style.topEdgeHighlight.alpha * 0.24f * effectiveSpecular).coerceIn(0f, 1f)
+                        ),
+                        0.14f to Color.Transparent
+                    ),
+                    startY = 0f,
+                    endY = size.height
                 )
             } else {
                 null
@@ -85,7 +100,7 @@ fun Modifier.liquidGlassCard(
             val rimBrush = Brush.linearGradient(
                 colorStops = arrayOf(
                     0.0f to style.rimTopStart,
-                    0.48f to style.rimMid,
+                    0.46f to style.rimMid,
                     1.0f to style.rimBottomEnd
                 ),
                 start = Offset.Zero,
@@ -96,6 +111,9 @@ fun Modifier.liquidGlassCard(
                 drawOutline(outline = fillOutline, color = containerColor)
                 if (specularBrush != null) {
                     drawOutline(outline = fillOutline, brush = specularBrush)
+                }
+                if (topCausticBrush != null) {
+                    drawOutline(outline = fillOutline, brush = topCausticBrush)
                 }
                 if (strokeOutline != null) {
                     translate(left = halfBorder, top = halfBorder) {
@@ -125,8 +143,8 @@ fun Modifier.liquidGlassSurface(
     shape: Shape = RoundedCornerShape(24.dp),
     style: LiquidGlassStyle = LocalLiquidGlass.current,
     containerColor: Color = style.floatingContainer,
-    borderWidth: Dp = 1.dp,
-    shadowElevation: Dp = 8.dp
+    borderWidth: Dp = 0.95.dp,
+    shadowElevation: Dp = 6.dp
 ): Modifier {
     val reducedMotion = rememberReducedMotion()
     val sheenFactor = if (reducedMotion) 0.75f else 1f
@@ -161,24 +179,24 @@ fun Modifier.liquidGlassSurface(
             val specularBrush = Brush.linearGradient(
                 colorStops = arrayOf(
                     0.0f to style.specularStart.copy(
-                        alpha = (style.specularStart.alpha * 1.15f * sheenFactor).coerceIn(0f, 1f)
+                        alpha = (style.specularStart.alpha * sheenFactor).coerceIn(0f, 1f)
                     ),
-                    0.34f to style.specularMid.copy(
-                        alpha = (style.specularMid.alpha * 1.2f * sheenFactor).coerceIn(0f, 1f)
+                    0.28f to style.specularMid.copy(
+                        alpha = (style.specularMid.alpha * sheenFactor).coerceIn(0f, 1f)
                     ),
-                    0.75f to style.specularEnd,
-                    1.0f to style.rimMid.copy(alpha = (style.rimMid.alpha * 0.25f).coerceIn(0f, 1f))
+                    0.65f to style.specularEnd,
+                    1.0f to style.rimMid.copy(alpha = (style.rimMid.alpha * 0.18f).coerceIn(0f, 1f))
                 ),
                 start = Offset.Zero,
-                end = Offset(size.width, size.height)
+                end = Offset(size.width * 0.78f, size.height * 0.80f)
             )
 
             val topCausticBrush = Brush.verticalGradient(
                 colorStops = arrayOf(
                     0.0f to style.topEdgeHighlight.copy(
-                        alpha = (style.topEdgeHighlight.alpha * 0.45f * sheenFactor).coerceIn(0f, 1f)
+                        alpha = (style.topEdgeHighlight.alpha * 0.34f * sheenFactor).coerceIn(0f, 1f)
                     ),
-                    0.26f to Color.Transparent
+                    0.18f to Color.Transparent
                 ),
                 startY = 0f,
                 endY = size.height
@@ -229,8 +247,8 @@ fun LiquidGlassSurface(
     shape: Shape = RoundedCornerShape(24.dp),
     style: LiquidGlassStyle = LocalLiquidGlass.current,
     containerColor: Color = style.floatingContainer,
-    borderWidth: Dp = 1.dp,
-    shadowElevation: Dp = 8.dp,
+    borderWidth: Dp = 0.95.dp,
+    shadowElevation: Dp = 6.dp,
     enableBlur: Boolean = false,
     blurRadius: Dp = 12.dp,
     content: @Composable BoxScope.() -> Unit
@@ -275,12 +293,14 @@ fun LiquidGlassSurface(
                     val fillOutline = shape.createOutline(size, layoutDirection, this)
                     val causticWash = Brush.radialGradient(
                         colors = listOf(
-                            style.ambientGlowPrimary,
+                            style.ambientGlowPrimary.copy(
+                                alpha = (style.ambientGlowPrimary.alpha * 0.72f).coerceIn(0f, 1f)
+                            ),
                             style.specularMid,
                             Color.Transparent
                         ),
                         center = Offset(size.width * 0.22f, size.height * 0.15f),
-                        radius = (size.maxDimension * 0.85f).coerceAtLeast(1f)
+                        radius = (size.maxDimension * 0.78f).coerceAtLeast(1f)
                     )
                     onDrawBehind {
                         drawOutline(outline = fillOutline, color = containerColor)
@@ -311,23 +331,23 @@ fun LiquidGlassSurface(
                     val specularBrush = Brush.linearGradient(
                         colorStops = arrayOf(
                             0.0f to style.specularStart.copy(
-                                alpha = (style.specularStart.alpha * 1.1f * sheenFactor).coerceIn(0f, 1f)
+                                alpha = (style.specularStart.alpha * sheenFactor).coerceIn(0f, 1f)
                             ),
-                            0.36f to style.specularMid.copy(
+                            0.28f to style.specularMid.copy(
                                 alpha = (style.specularMid.alpha * sheenFactor).coerceIn(0f, 1f)
                             ),
-                            1.0f to style.specularEnd
+                            0.65f to style.specularEnd
                         ),
                         start = Offset.Zero,
-                        end = Offset(size.width * 0.85f, size.height)
+                        end = Offset(size.width * 0.72f, size.height * 0.75f)
                     )
 
                     val topCausticBrush = Brush.verticalGradient(
                         colorStops = arrayOf(
                             0.0f to style.topEdgeHighlight.copy(
-                                alpha = (style.topEdgeHighlight.alpha * 0.42f * sheenFactor).coerceIn(0f, 1f)
+                                alpha = (style.topEdgeHighlight.alpha * 0.34f * sheenFactor).coerceIn(0f, 1f)
                             ),
-                            0.24f to Color.Transparent
+                            0.18f to Color.Transparent
                         ),
                         startY = 0f,
                         endY = size.height
@@ -378,6 +398,7 @@ fun Modifier.liquidGlassAmbientBackdrop(
 
     return this.drawWithCache {
         val primaryRadius = (size.maxDimension * 0.58f).coerceAtLeast(1f)
+        val midRadius = (size.maxDimension * 0.44f).coerceAtLeast(1f)
         val secondaryRadius = (size.maxDimension * 0.52f).coerceAtLeast(1f)
         val primaryBrush = Brush.radialGradient(
             colors = listOf(
@@ -388,6 +409,16 @@ fun Modifier.liquidGlassAmbientBackdrop(
             ),
             center = Offset(size.width * 0.14f, size.height * 0.08f),
             radius = primaryRadius
+        )
+        val midBrush = Brush.radialGradient(
+            colors = listOf(
+                style.ambientGlowPrimary.copy(
+                    alpha = (style.ambientGlowPrimary.alpha * 0.52f * glowScale).coerceIn(0f, 1f)
+                ),
+                Color.Transparent
+            ),
+            center = Offset(size.width * 0.86f, size.height * 0.44f),
+            radius = midRadius
         )
         val secondaryBrush = Brush.radialGradient(
             colors = listOf(
@@ -402,6 +433,7 @@ fun Modifier.liquidGlassAmbientBackdrop(
         onDrawBehind {
             drawRect(color = baseColor)
             drawRect(brush = primaryBrush)
+            drawRect(brush = midBrush)
             drawRect(brush = secondaryBrush)
         }
     }

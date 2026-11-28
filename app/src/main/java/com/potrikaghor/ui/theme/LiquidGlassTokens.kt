@@ -26,6 +26,8 @@ data class LiquidGlassStyle(
     val chipContainer: Color,
     /** Translucent tint for selected pills / refractive indicator capsules. */
     val activePillContainer: Color,
+    /** High-contrast tinted foreground color for text & icons on translucent active pills. */
+    val activePillContent: Color,
     /** Top-left specular light reflection start color. */
     val specularStart: Color,
     /** Mid-diagonal soft sheen color. */
@@ -61,95 +63,95 @@ fun provideLiquidGlassStyle(
 
     return when {
         isDark && themeStyle == "amoled" -> {
-            val tintedBase = lerp(AmoledCard, accentColor, 0.06f)
-            val floatingBase = lerp(AmoledSurface, accentColor, 0.08f)
+            val tintedBase = lerp(Color(0xFF0E1818), accentColor, 0.05f)
+            val floatingBase = lerp(Color(0xFF101C1C), accentColor, 0.06f)
             LiquidGlassStyle(
                 themeStyle = "amoled",
                 isDark = true,
-                cardContainer = tintedBase.copy(alpha = 0.72f),
-                floatingContainer = floatingBase.copy(alpha = 0.82f),
-                chipContainer = tintedBase.copy(alpha = 0.64f),
-                activePillContainer = accentColor.copy(alpha = 0.28f),
+                cardContainer = tintedBase.copy(alpha = 0.48f),
+                floatingContainer = floatingBase.copy(alpha = 0.56f),
+                chipContainer = Color.White.copy(alpha = 0.07f),
+                activePillContainer = accentColor.copy(alpha = 0.26f),
+                activePillContent = lerp(accentColor, Color.White, 0.55f),
                 specularStart = Color.White.copy(alpha = 0.14f),
-                specularMid = Color.White.copy(alpha = 0.03f),
+                specularMid = Color.White.copy(alpha = 0.02f),
                 specularEnd = Color.Transparent,
-                rimTopStart = Color.White.copy(alpha = 0.24f),
-                rimMid = accentColor.copy(alpha = 0.22f),
-                rimBottomEnd = Color.White.copy(alpha = 0.06f),
-                topEdgeHighlight = Color.White.copy(alpha = 0.26f),
-                ambientGlowPrimary = accentColor.copy(alpha = 0.14f),
-                ambientGlowSecondary = colorScheme.tertiary.copy(alpha = 0.07f),
-                shadowTint = Color.Black.copy(alpha = 0.55f)
+                rimTopStart = Color.White.copy(alpha = 0.36f),
+                rimMid = accentColor.copy(alpha = 0.28f),
+                rimBottomEnd = Color.White.copy(alpha = 0.10f),
+                topEdgeHighlight = Color.White.copy(alpha = 0.34f),
+                ambientGlowPrimary = accentColor.copy(alpha = 0.20f),
+                ambientGlowSecondary = colorScheme.tertiary.copy(alpha = 0.11f),
+                shadowTint = Color.Black.copy(alpha = 0.52f)
             )
         }
 
         isDark -> {
-            val tintedBase = lerp(colorScheme.surface, accentColor, 0.07f)
-            val floatingBase = lerp(colorScheme.surfaceVariant, accentColor, 0.09f)
+            val tintedBase = lerp(colorScheme.surface, accentColor, 0.06f)
+            val floatingBase = lerp(colorScheme.surfaceVariant, accentColor, 0.07f)
             LiquidGlassStyle(
                 themeStyle = themeStyle,
                 isDark = true,
-                cardContainer = tintedBase.copy(alpha = 0.76f),
-                floatingContainer = floatingBase.copy(alpha = 0.84f),
-                chipContainer = tintedBase.copy(alpha = 0.68f),
-                activePillContainer = accentColor.copy(alpha = 0.30f),
-                specularStart = Color.White.copy(alpha = 0.16f),
-                specularMid = Color.White.copy(alpha = 0.04f),
+                cardContainer = tintedBase.copy(alpha = 0.50f),
+                floatingContainer = floatingBase.copy(alpha = 0.60f),
+                chipContainer = Color.White.copy(alpha = 0.08f),
+                activePillContainer = accentColor.copy(alpha = 0.28f),
+                activePillContent = lerp(accentColor, Color.White, 0.55f),
+                specularStart = Color.White.copy(alpha = 0.15f),
+                specularMid = Color.White.copy(alpha = 0.025f),
                 specularEnd = Color.Transparent,
-                rimTopStart = Color.White.copy(alpha = 0.28f),
-                rimMid = accentColor.copy(alpha = 0.24f),
-                rimBottomEnd = Color.White.copy(alpha = 0.08f),
-                topEdgeHighlight = Color.White.copy(alpha = 0.30f),
-                ambientGlowPrimary = accentColor.copy(alpha = 0.16f),
-                ambientGlowSecondary = colorScheme.tertiary.copy(alpha = 0.08f),
-                shadowTint = Color.Black.copy(alpha = 0.45f)
+                rimTopStart = Color.White.copy(alpha = 0.38f),
+                rimMid = accentColor.copy(alpha = 0.30f),
+                rimBottomEnd = Color.White.copy(alpha = 0.12f),
+                topEdgeHighlight = Color.White.copy(alpha = 0.36f),
+                ambientGlowPrimary = accentColor.copy(alpha = 0.22f),
+                ambientGlowSecondary = colorScheme.tertiary.copy(alpha = 0.12f),
+                shadowTint = Color.Black.copy(alpha = 0.42f)
             )
         }
 
         themeStyle == "sepia" -> {
-            val warmIvory = Color(0xFFFFFBF0)
-            val cardBase = lerp(SepiaSurface, warmIvory, 0.28f)
-            val floatingBase = lerp(SepiaSurface, warmIvory, 0.42f)
+            val warmGlass = Color(0xFFFFFDF7)
             LiquidGlassStyle(
                 themeStyle = "sepia",
                 isDark = false,
-                cardContainer = cardBase.copy(alpha = 0.78f),
-                floatingContainer = floatingBase.copy(alpha = 0.86f),
-                chipContainer = cardBase.copy(alpha = 0.68f),
-                activePillContainer = accentColor.copy(alpha = 0.16f),
-                specularStart = warmIvory.copy(alpha = 0.68f),
-                specularMid = warmIvory.copy(alpha = 0.16f),
+                cardContainer = warmGlass.copy(alpha = 0.48f),
+                floatingContainer = warmGlass.copy(alpha = 0.62f),
+                chipContainer = warmGlass.copy(alpha = 0.34f),
+                activePillContainer = accentColor.copy(alpha = 0.17f),
+                activePillContent = lerp(accentColor, SepiaText, 0.32f),
+                specularStart = warmGlass.copy(alpha = 0.36f),
+                specularMid = warmGlass.copy(alpha = 0.06f),
                 specularEnd = Color.Transparent,
-                rimTopStart = Color(0xFFFFFCF5).copy(alpha = 0.85f),
-                rimMid = accentColor.copy(alpha = 0.18f),
-                rimBottomEnd = colorScheme.outline.copy(alpha = 0.34f),
-                topEdgeHighlight = Color(0xFFFFFDF7).copy(alpha = 0.80f),
-                ambientGlowPrimary = accentColor.copy(alpha = 0.09f),
-                ambientGlowSecondary = Color(0xFFD9A96A).copy(alpha = 0.11f),
-                shadowTint = SepiaText.copy(alpha = 0.12f)
+                rimTopStart = Color(0xFFFFFEFA).copy(alpha = 0.92f),
+                rimMid = accentColor.copy(alpha = 0.24f),
+                rimBottomEnd = colorScheme.outline.copy(alpha = 0.36f),
+                topEdgeHighlight = Color(0xFFFFFEFA).copy(alpha = 0.78f),
+                ambientGlowPrimary = accentColor.copy(alpha = 0.13f),
+                ambientGlowSecondary = Color(0xFFD9A96A).copy(alpha = 0.16f),
+                shadowTint = SepiaText.copy(alpha = 0.10f)
             )
         }
 
         else -> {
-            val cardBase = lerp(colorScheme.surface, Color.White, 0.35f)
-            val floatingBase = lerp(colorScheme.surface, Color.White, 0.50f)
             LiquidGlassStyle(
                 themeStyle = "normal",
                 isDark = false,
-                cardContainer = cardBase.copy(alpha = 0.76f),
-                floatingContainer = floatingBase.copy(alpha = 0.85f),
-                chipContainer = cardBase.copy(alpha = 0.66f),
-                activePillContainer = accentColor.copy(alpha = 0.15f),
-                specularStart = Color.White.copy(alpha = 0.80f),
-                specularMid = Color.White.copy(alpha = 0.22f),
+                cardContainer = Color.White.copy(alpha = 0.50f),
+                floatingContainer = Color.White.copy(alpha = 0.64f),
+                chipContainer = Color.White.copy(alpha = 0.34f),
+                activePillContainer = accentColor.copy(alpha = 0.16f),
+                activePillContent = lerp(accentColor, InkColor, 0.28f),
+                specularStart = Color.White.copy(alpha = 0.38f),
+                specularMid = Color.White.copy(alpha = 0.07f),
                 specularEnd = Color.Transparent,
-                rimTopStart = Color.White.copy(alpha = 0.92f),
-                rimMid = accentColor.copy(alpha = 0.18f),
-                rimBottomEnd = colorScheme.outline.copy(alpha = 0.45f),
-                topEdgeHighlight = Color.White.copy(alpha = 0.88f),
-                ambientGlowPrimary = accentColor.copy(alpha = 0.10f),
-                ambientGlowSecondary = BrandCoral.copy(alpha = 0.07f),
-                shadowTint = InkColor.copy(alpha = 0.11f)
+                rimTopStart = Color.White.copy(alpha = 0.96f),
+                rimMid = accentColor.copy(alpha = 0.24f),
+                rimBottomEnd = colorScheme.outline.copy(alpha = 0.42f),
+                topEdgeHighlight = Color.White.copy(alpha = 0.85f),
+                ambientGlowPrimary = accentColor.copy(alpha = 0.14f),
+                ambientGlowSecondary = BrandCoral.copy(alpha = 0.10f),
+                shadowTint = InkColor.copy(alpha = 0.09f)
             )
         }
     }

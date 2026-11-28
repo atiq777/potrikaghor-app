@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -60,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -225,20 +227,21 @@ fun MyPapersScreen(
                             Spacer(modifier = Modifier.width(6.dp))
                             Box(
                                 modifier = Modifier.liquidGlassCard(
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = CircleShape,
                                     style = glassStyle,
                                     containerColor = glassStyle.activePillContainer,
-                                    borderWidth = 0.8.dp
+                                    borderWidth = 0.8.dp,
+                                    specularStrength = 0.85f
                                 )
                             ) {
                                 Text(
                                     text = "${BengaliUtils.bnDigits(filteredList.size)}টি",
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontSize = 11.sp,
                                         lineHeight = 14.sp
                                     ),
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    color = glassStyle.activePillContent,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -261,10 +264,10 @@ fun MyPapersScreen(
                             .size(40.dp)
                             .pressScaleEffect(viewModeInteraction, pressedScale = 0.90f)
                             .liquidGlassCard(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = CircleShape,
                                 style = glassStyle,
                                 containerColor = glassStyle.chipContainer,
-                                borderWidth = 0.8.dp
+                                borderWidth = 0.85.dp
                             )
                     ) {
                         Crossfade(
@@ -290,11 +293,11 @@ fun MyPapersScreen(
                 onClick = onAddPaper,
                 interactionSource = fabInteraction,
                 modifier = Modifier.pressScaleEffect(fabInteraction, pressedScale = 0.95f),
-                shape = RoundedCornerShape(18.dp),
+                shape = CircleShape,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary
             ) {
-                Row(modifier = Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(modifier = Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(5.dp))
                     Text("পত্রিকা যোগ করুন", fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -324,7 +327,7 @@ fun MyPapersScreen(
                     }
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(24.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = glassStyle.cardContainer,
                     unfocusedContainerColor = glassStyle.chipContainer,
@@ -366,7 +369,7 @@ fun MyPapersScreen(
                     ) {
                         items(recentPapers, key = { "recent_${it.url}" }) { recentPaper ->
                             val recentInteraction = remember { MutableInteractionSource() }
-                            val recentShape = RoundedCornerShape(14.dp)
+                            val recentShape = RoundedCornerShape(16.dp)
                             Box(
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
@@ -431,7 +434,7 @@ fun MyPapersScreen(
                                 selectedDistrict = "all"
                             }
                         },
-                        shape = RoundedCornerShape(16.dp),
+                        shape = CircleShape,
                         fontSize = 12.5.sp,
                         reducedMotion = reducedMotion,
                         glassStyle = glassStyle
@@ -464,7 +467,7 @@ fun MyPapersScreen(
                                 selectedDivision = divId
                                 selectedDistrict = "all"
                             },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = CircleShape,
                             fontSize = 11.5.sp,
                             reducedMotion = reducedMotion,
                             glassStyle = glassStyle
@@ -494,7 +497,7 @@ fun MyPapersScreen(
                                 label = distLabel,
                                 selected = selectedDistrict == distId,
                                 onClick = { selectedDistrict = distId },
-                                shape = RoundedCornerShape(14.dp),
+                                shape = CircleShape,
                                 fontSize = 11.5.sp,
                                 reducedMotion = reducedMotion,
                                 glassStyle = glassStyle
@@ -613,14 +616,14 @@ private fun LiquidGlassFilterChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
-    shape: RoundedCornerShape,
+    shape: Shape = CircleShape,
     fontSize: TextUnit,
     reducedMotion: Boolean,
     glassStyle: LiquidGlassStyle
 ) {
     val chipInteraction = remember { MutableInteractionSource() }
     val targetBg = if (selected) {
-        MaterialTheme.colorScheme.primary.copy(alpha = if (glassStyle.isDark) 0.90f else 0.95f)
+        glassStyle.activePillContainer
     } else {
         glassStyle.chipContainer
     }
@@ -633,7 +636,7 @@ private fun LiquidGlassFilterChip(
         label = "glassChipBg"
     )
     val chipText by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        targetValue = if (selected) glassStyle.activePillContent else MaterialTheme.colorScheme.onSurface,
         animationSpec = tween(
             durationMillis = if (reducedMotion) 0 else MotionTokens.FAST_MS,
             easing = FastOutSlowInEasing
@@ -651,7 +654,7 @@ private fun LiquidGlassFilterChip(
                 style = glassStyle,
                 containerColor = chipBg,
                 borderWidth = 0.85.dp,
-                specularStrength = if (selected) 0.95f else 0.85f
+                specularStrength = if (selected) 1.0f else 0.85f
             )
             .clickable(
                 interactionSource = chipInteraction,
@@ -684,7 +687,7 @@ fun MyPaperListItem(
 ) {
     val reducedMotion = rememberReducedMotion()
     val glassStyle = LocalLiquidGlass.current
-    val cardShape = RoundedCornerShape(14.dp)
+    val cardShape = RoundedCornerShape(18.dp)
     val cardInteraction = remember { MutableInteractionSource() }
     val favInteraction = remember { MutableInteractionSource() }
     val editInteraction = remember { MutableInteractionSource() }
@@ -706,7 +709,7 @@ fun MyPaperListItem(
                 shape = cardShape,
                 style = glassStyle,
                 containerColor = glassStyle.cardContainer,
-                borderWidth = 0.9.dp
+                borderWidth = 0.85.dp
             )
             .clickable(
                 interactionSource = cardInteraction,
@@ -734,16 +737,22 @@ fun MyPaperListItem(
                     )
                     if (paper.custom) {
                         Spacer(modifier = Modifier.width(5.dp))
-                        Surface(
-                            shape = RoundedCornerShape(5.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer
+                        Box(
+                            modifier = Modifier.liquidGlassCard(
+                                shape = CircleShape,
+                                style = glassStyle,
+                                containerColor = glassStyle.activePillContainer,
+                                borderWidth = 0.75.dp,
+                                specularStrength = 0.8f
+                            )
                         ) {
                             Text(
                                 text = "কাস্টম",
                                 fontSize = 9.5.sp,
                                 lineHeight = 12.sp,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp),
+                                color = glassStyle.activePillContent
                             )
                         }
                     }
@@ -812,7 +821,7 @@ fun MyPaperGridItem(
 ) {
     val reducedMotion = rememberReducedMotion()
     val glassStyle = LocalLiquidGlass.current
-    val cardShape = RoundedCornerShape(16.dp)
+    val cardShape = RoundedCornerShape(18.dp)
     val cardInteraction = remember { MutableInteractionSource() }
     val favInteraction = remember { MutableInteractionSource() }
     val starTint by animateColorAsState(
@@ -832,7 +841,7 @@ fun MyPaperGridItem(
                 shape = cardShape,
                 style = glassStyle,
                 containerColor = glassStyle.cardContainer,
-                borderWidth = 0.9.dp
+                borderWidth = 0.85.dp
             )
             .clickable(
                 interactionSource = cardInteraction,
