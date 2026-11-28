@@ -5,31 +5,39 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.webkit.WebView
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import android.net.Uri
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -49,30 +57,26 @@ import androidx.compose.material.icons.filled.StarRate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -83,18 +87,31 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.testTag
 import com.potrikaghor.BuildConfig
 import com.potrikaghor.LegalLinks
 import com.potrikaghor.data.AppStateRepository
 import com.potrikaghor.data.BreakingNewsNotifier
 import com.potrikaghor.data.NewsRepository
+import com.potrikaghor.ui.components.MotionTokens
+import com.potrikaghor.ui.components.liquidGlassCard
+import com.potrikaghor.ui.components.pressScaleEffect
+import com.potrikaghor.ui.components.rememberReducedMotion
 import com.potrikaghor.ui.theme.AccentColors
+import com.potrikaghor.ui.theme.LiquidGlassStyle
+import com.potrikaghor.ui.theme.LocalLiquidGlass
 import com.potrikaghor.ui.util.BengaliUtils
 import kotlinx.coroutines.launch
 
@@ -146,9 +163,17 @@ fun SettingsScreen(
         }
     }
 
+    val glassStyle = LocalLiquidGlass.current
+    val reducedMotion = rememberReducedMotion()
+
     Scaffold(
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = glassStyle.floatingContainer
+                ),
                 title = {
                     Text(
                         text = "সেটিংস ও পছন্দসমূহ",
@@ -164,7 +189,7 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 90.dp)
+            contentPadding = PaddingValues(bottom = 90.dp)
         ) {
             // 1. চেহারার সেটিংস (Appearance)
             item {
@@ -172,118 +197,110 @@ fun SettingsScreen(
             }
 
             item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("থিম মোড", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                SettingsGlassSectionCard(glassStyle = glassStyle) {
+                    Text("থিম মোড", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    SettingsGlassSegmentedRow(
+                        options = remember {
                             listOf(
-                                Triple("system", "অটো", 0),
-                                Triple("light", "দিন", 1),
-                                Triple("dark", "রাত", 2)
-                            ).forEach { (mode, label, idx) ->
-                                SegmentedButton(
-                                    selected = appState.themeMode == mode,
-                                    onClick = { appRepo.setThemeMode(mode) },
-                                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = 3)
-                                ) {
-                                    Text(label)
-                                }
-                            }
-                        }
+                                "system" to "অটো",
+                                "light" to "দিন",
+                                "dark" to "রাত"
+                            )
+                        },
+                        selectedKey = appState.themeMode,
+                        reducedMotion = reducedMotion,
+                        glassStyle = glassStyle,
+                        onSelect = { appRepo.setThemeMode(it) }
+                    )
 
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text("থিম স্টাইল", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text("থিম স্টাইল", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    SettingsGlassSegmentedRow(
+                        options = remember {
                             listOf(
-                                Triple("amoled", "AMOLED কালো", 0),
-                                Triple("normal", "সাধারণ কাগজ", 1),
-                                Triple("sepia", "সেপিয়া", 2)
-                            ).forEach { (style, label, idx) ->
-                                SegmentedButton(
-                                    selected = appState.themeStyle == style,
-                                    onClick = { appRepo.setThemeStyle(style) },
-                                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = 3)
-                                ) {
-                                    Text(label, fontSize = 12.sp)
+                                "amoled" to "AMOLED কালো",
+                                "normal" to "সাধারণ কাগজ",
+                                "sepia" to "সেপিয়া"
+                            )
+                        },
+                        selectedKey = appState.themeStyle,
+                        reducedMotion = reducedMotion,
+                        glassStyle = glassStyle,
+                        fontSize = 12.sp,
+                        onSelect = { appRepo.setThemeStyle(it) }
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text("অ্যাকসেন্ট রঙ", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        AccentColors.forEachIndexed { idx, color ->
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(color)
+                                    .clickable { appRepo.setAccent(idx) }
+                                    .border(
+                                        width = if (appState.accent == idx) 3.dp else 0.dp,
+                                        color = if (appState.accent == idx) MaterialTheme.colorScheme.onSurface else Color.Transparent,
+                                        shape = CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (appState.accent == idx) {
+                                    Icon(
+                                        Icons.Filled.Check,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
                             }
                         }
-
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text("অ্যাকসেন্ট রঙ", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            AccentColors.forEachIndexed { idx, color ->
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(color)
-                                        .clickable { appRepo.setAccent(idx) }
-                                        .border(
-                                            width = if (appState.accent == idx) 3.dp else 0.dp,
-                                            color = if (appState.accent == idx) MaterialTheme.colorScheme.onSurface else Color.Transparent,
-                                            shape = CircleShape
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (appState.accent == idx) {
-                                        Icon(
-                                            Icons.Filled.Check,
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("রিডিং ডেনসিটি", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            Row {
-                                FilterChip(
-                                    selected = appState.readingDensity == "comfortable",
-                                    onClick = { appRepo.setReadingDensity("comfortable") },
-                                    label = { Text("স্বাচ্ছন্দ্য") }
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                FilterChip(
-                                    selected = appState.readingDensity == "compact",
-                                    onClick = { appRepo.setReadingDensity("compact") },
-                                    label = { Text("কমপ্যাক্ট") }
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = "অ্যাপ ফন্ট স্কেল: ${BengaliUtils.bnDigits((appState.textScale * 100).toInt())}%",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Slider(
-                            value = appState.textScale,
-                            onValueChange = { appRepo.setTextScale(it) },
-                            valueRange = 0.85f..1.4f,
-                            steps = 11
-                        )
                     }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("রিডিং ডেনসিটি", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SettingsGlassChip(
+                                label = "স্বাচ্ছন্দ্য",
+                                selected = appState.readingDensity == "comfortable",
+                                reducedMotion = reducedMotion,
+                                glassStyle = glassStyle,
+                                onClick = { appRepo.setReadingDensity("comfortable") }
+                            )
+                            SettingsGlassChip(
+                                label = "কমপ্যাক্ট",
+                                selected = appState.readingDensity == "compact",
+                                reducedMotion = reducedMotion,
+                                glassStyle = glassStyle,
+                                onClick = { appRepo.setReadingDensity("compact") }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = "অ্যাপ ফন্ট স্কেল: ${BengaliUtils.bnDigits((appState.textScale * 100).toInt())}%",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Slider(
+                        value = appState.textScale,
+                        onValueChange = { appRepo.setTextScale(it) },
+                        valueRange = 0.85f..1.4f,
+                        steps = 11
+                    )
                 }
             }
 
@@ -293,60 +310,52 @@ fun SettingsScreen(
             }
 
             item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Text(
-                            text = "হোম স্ক্রিনের ক্যাটাগরি অন/অফ করুন ও ক্রম সাজান",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
+                SettingsGlassSectionCard(glassStyle = glassStyle, contentPadding = 14.dp) {
+                    Text(
+                        text = "হোম স্ক্রিনের ক্যাটাগরি অন/অফ করুন ও ক্রম সাজান",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                        appState.homeCategories.forEachIndexed { index, cat ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Checkbox(
-                                        checked = cat.enabled,
-                                        onCheckedChange = { appRepo.toggleHomeCategory(cat.id, it) }
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = cat.label,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = if (cat.enabled) FontWeight.Bold else FontWeight.Normal
-                                    )
+                    appState.homeCategories.forEachIndexed { index, cat ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = cat.enabled,
+                                    onCheckedChange = { appRepo.toggleHomeCategory(cat.id, it) }
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = cat.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (cat.enabled) FontWeight.Bold else FontWeight.Normal
+                                )
+                            }
+
+                            Row {
+                                IconButton(
+                                    onClick = { appRepo.reorderHomeCategories(index, (index - 1).coerceAtLeast(0)) },
+                                    enabled = index > 0
+                                ) {
+                                    Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "উপরে নিন")
                                 }
-
-                                Row {
-                                    IconButton(
-                                        onClick = { appRepo.reorderHomeCategories(index, (index - 1).coerceAtLeast(0)) },
-                                        enabled = index > 0
-                                    ) {
-                                        Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "উপরে নিন")
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            appRepo.reorderHomeCategories(
-                                                index,
-                                                (index + 1).coerceAtMost(appState.homeCategories.size - 1)
-                                            )
-                                        },
-                                        enabled = index < appState.homeCategories.size - 1
-                                    ) {
-                                        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "নিচে নিন")
-                                    }
+                                IconButton(
+                                    onClick = {
+                                        appRepo.reorderHomeCategories(
+                                            index,
+                                            (index + 1).coerceAtMost(appState.homeCategories.size - 1)
+                                        )
+                                    },
+                                    enabled = index < appState.homeCategories.size - 1
+                                ) {
+                                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "নিচে নিন")
                                 }
                             }
                         }
@@ -360,58 +369,62 @@ fun SettingsScreen(
             }
 
             item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "ব্রেকিং নিউজ অ্যালার্ট (৩+ পত্রিকায় প্রকাশিত)",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
+                SettingsGlassSectionCard(glassStyle = glassStyle) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "ব্রেকিং নিউজ অ্যালার্ট (৩+ পত্রিকায় প্রকাশিত)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "ট্যাপ করলে সরাসরি ক্লিন রিডার মোডে খবরটি খুলবে",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        val badgeInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .pressScaleEffect(badgeInteraction, pressedScale = 0.94f)
+                                .liquidGlassCard(
+                                    shape = RoundedCornerShape(9.dp),
+                                    style = glassStyle,
+                                    containerColor = if (hasNotifPermission) {
+                                        glassStyle.activePillContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
+                                    },
+                                    borderWidth = 0.8.dp,
+                                    specularStrength = 0.8f
                                 )
-                                Text(
-                                    text = "ট্যাপ করলে সরাসরি ক্লিন রিডার মোডে খবরটি খুলবে",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (hasNotifPermission) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.errorContainer
-                                },
-                                modifier = Modifier.clickable {
+                                .clickable(
+                                    interactionSource = badgeInteraction,
+                                    indication = LocalIndication.current
+                                ) {
                                     if (!hasNotifPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                     }
                                 }
-                            ) {
-                                Text(
-                                    text = if (hasNotifPermission) "সক্রিয়" else "অনুমতি দিন",
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (hasNotifPermission) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.error
-                                    }
-                                )
-                            }
+                        ) {
+                            Text(
+                                text = if (hasNotifPermission) "সক্রিয়" else "অনুমতি দিন",
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (hasNotifPermission) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                }
+                            )
                         }
+                    }
 
                         Spacer(modifier = Modifier.height(10.dp))
 
@@ -447,7 +460,10 @@ fun SettingsScreen(
                             }
                         }
 
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 10.dp),
+                            color = glassStyle.rimBottomEnd.copy(alpha = 0.7f)
+                        )
 
                         OutlinedButton(
                             onClick = {
@@ -488,7 +504,6 @@ fun SettingsScreen(
                                 Text("ব্রেকিং নিউজ পরীক্ষা করুন (Test Notification)")
                             }
                         }
-                    }
                 }
             }
 
@@ -498,69 +513,63 @@ fun SettingsScreen(
             }
 
             item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "যে শব্দের খবর ফিডে দেখতে চান না তা যুক্ত করুন",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedTextField(
-                                value = muteKeywordInput,
-                                onValueChange = { muteKeywordInput = it },
-                                modifier = Modifier.weight(1f),
-                                placeholder = { Text("শব্দ লিখুন (যেমন: তারকা, গুজব)", fontSize = 13.sp) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp)
+                SettingsGlassSectionCard(glassStyle = glassStyle) {
+                    Text(
+                        text = "যে শব্দের খবর ফিডে দেখতে চান না তা যুক্ত করুন",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = muteKeywordInput,
+                            onValueChange = { muteKeywordInput = it },
+                            modifier = Modifier.weight(1f),
+                            placeholder = { Text("শব্দ লিখুন (যেমন: তারকা, গুজব)", fontSize = 13.sp) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = glassStyle.cardContainer,
+                                unfocusedContainerColor = glassStyle.chipContainer,
+                                unfocusedBorderColor = glassStyle.rimMid,
+                                focusedBorderColor = MaterialTheme.colorScheme.primary
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Button(
-                                onClick = {
-                                    val kw = muteKeywordInput.trim()
-                                    if (kw.length >= 2) {
-                                        appRepo.addMutedKeyword(kw)
-                                        muteKeywordInput = ""
-                                    } else {
-                                        Toast.makeText(context, "অন্তত ২ অক্ষরের শব্দ লিখুন", Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("যোগ")
-                            }
-                        }
-
-                        if (appState.mutedKeywords.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(appState.mutedKeywords, key = { it }) { kw ->
-                                    FilterChip(
-                                        selected = true,
-                                        onClick = { appRepo.removeMutedKeyword(kw) },
-                                        label = { Text(kw, fontSize = 12.sp) },
-                                        trailingIcon = {
-                                            Icon(
-                                                Icons.Filled.Close,
-                                                contentDescription = "সরান",
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                        },
-                                        shape = RoundedCornerShape(14.dp)
-                                    )
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                val kw = muteKeywordInput.trim()
+                                if (kw.length >= 2) {
+                                    appRepo.addMutedKeyword(kw)
+                                    muteKeywordInput = ""
+                                } else {
+                                    Toast.makeText(context, "অন্তত ২ অক্ষরের শব্দ লিখুন", Toast.LENGTH_SHORT).show()
                                 }
+                            },
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("যোগ")
+                        }
+                    }
+
+                    if (appState.mutedKeywords.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(appState.mutedKeywords, key = { it }) { kw ->
+                                SettingsGlassChip(
+                                    label = kw,
+                                    selected = true,
+                                    reducedMotion = reducedMotion,
+                                    glassStyle = glassStyle,
+                                    trailingIcon = Icons.Filled.Close,
+                                    trailingIconDescription = "সরান",
+                                    onClick = { appRepo.removeMutedKeyword(kw) }
+                                )
                             }
                         }
                     }
@@ -573,14 +582,7 @@ fun SettingsScreen(
             }
 
             item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                SettingsGlassSectionCard(glassStyle = glassStyle) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -615,7 +617,10 @@ fun SettingsScreen(
                             )
                         }
 
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 8.dp),
+                            color = glassStyle.rimBottomEnd.copy(alpha = 0.7f)
+                        )
 
                         Row(
                             modifier = Modifier
@@ -644,7 +649,10 @@ fun SettingsScreen(
                             )
                         }
 
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 8.dp),
+                            color = glassStyle.rimBottomEnd.copy(alpha = 0.7f)
+                        )
 
                         listOf(
                             Triple("wifi_only", "শুধু ওয়াই-ফাই থাকলে ডাউনলোড", "ডেটা সাশ্রয় করে স্বয়ংক্রিয়ভাবে অফলাইন ক্যাশ করে"),
@@ -669,7 +677,6 @@ fun SettingsScreen(
                                 }
                             }
                         }
-                    }
                 }
             }
 
@@ -679,14 +686,7 @@ fun SettingsScreen(
             }
 
             item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                SettingsGlassSectionCard(glassStyle = glassStyle) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -707,7 +707,10 @@ fun SettingsScreen(
                             }
                         }
 
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 6.dp),
+                            color = glassStyle.rimBottomEnd.copy(alpha = 0.7f)
+                        )
 
                         Row(
                             modifier = Modifier
@@ -731,7 +734,10 @@ fun SettingsScreen(
                             }
                         }
 
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 6.dp),
+                            color = glassStyle.rimBottomEnd.copy(alpha = 0.7f)
+                        )
 
                         Row(
                             modifier = Modifier
@@ -747,7 +753,6 @@ fun SettingsScreen(
                                 Text("আগের কপি করা ব্যাকআপ কোড পেস্ট করুন", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                    }
                 }
             }
 
@@ -757,14 +762,7 @@ fun SettingsScreen(
             }
 
             item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                SettingsGlassSectionCard(glassStyle = glassStyle) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -788,7 +786,10 @@ fun SettingsScreen(
                             }
                         }
 
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 6.dp),
+                            color = glassStyle.rimBottomEnd.copy(alpha = 0.7f)
+                        )
 
                         Row(
                             modifier = Modifier
@@ -804,7 +805,6 @@ fun SettingsScreen(
                                 Text("পড়ার ইতিহাস এবং সংরক্ষিত তালিকা রিসেট হবে", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                    }
                 }
             }
 
@@ -814,14 +814,7 @@ fun SettingsScreen(
             }
 
             item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                SettingsGlassSectionCard(glassStyle = glassStyle) {
                         Text("পত্রিকাঘর — আপনার ব্যক্তিগত সংবাদপত্র", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif)
                         Text("সংস্করণ ${BengaliUtils.bnDigits(BuildConfig.VERSION_NAME)} • সম্পূর্ণ প্রাইভেট ও লোকাল", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(modifier = Modifier.height(6.dp))
@@ -897,7 +890,6 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("প্রাইভেসি পলিসি (Privacy Policy)", fontSize = 12.5.sp)
                         }
-                    }
                 }
             }
 
@@ -912,75 +904,73 @@ fun SettingsScreen(
                 }
 
                 item {
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            var renderedBefore = false
+                    SettingsGlassSectionCard(glassStyle = glassStyle) {
+                        var renderedBefore = false
 
-                            if (showPrivacyLink) {
-                                renderedBefore = true
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { LegalLinks.openBrowserUrl(context, LegalLinks.PRIVACY_URL) }
-                                        .padding(vertical = 8.dp)
-                                        .testTag("legal_privacy_row"),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.Filled.Policy, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                    Spacer(modifier = Modifier.width(14.dp))
-                                    Column {
-                                        Text("গোপনীয়তা নীতি", fontWeight = FontWeight.Bold)
-                                        Text("তথ্য ব্যবহার ও গোপনীয়তার বিবরণ", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
+                        if (showPrivacyLink) {
+                            renderedBefore = true
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { LegalLinks.openBrowserUrl(context, LegalLinks.PRIVACY_URL) }
+                                    .padding(vertical = 8.dp)
+                                    .testTag("legal_privacy_row"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.Policy, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column {
+                                    Text("গোপনীয়তা নীতি", fontWeight = FontWeight.Bold)
+                                    Text("তথ্য ব্যবহার ও গোপনীয়তার বিবরণ", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
+                        }
 
-                            if (showTakedownLink) {
-                                if (renderedBefore) {
-                                    HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
-                                }
-                                renderedBefore = true
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { LegalLinks.openBrowserUrl(context, LegalLinks.TAKEDOWN_URL) }
-                                        .padding(vertical = 8.dp)
-                                        .testTag("legal_takedown_row"),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.Filled.Gavel, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                    Spacer(modifier = Modifier.width(14.dp))
-                                    Column {
-                                        Text("কপিরাইট ও অপসারণ", fontWeight = FontWeight.Bold)
-                                        Text("স্বত্ব সংক্রান্ত তথ্য ও অপসারণের অনুরোধ", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
+                        if (showTakedownLink) {
+                            if (renderedBefore) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(vertical = 6.dp),
+                                    color = glassStyle.rimBottomEnd.copy(alpha = 0.7f)
+                                )
+                            }
+                            renderedBefore = true
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { LegalLinks.openBrowserUrl(context, LegalLinks.TAKEDOWN_URL) }
+                                    .padding(vertical = 8.dp)
+                                    .testTag("legal_takedown_row"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.Gavel, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column {
+                                    Text("কপিরাইট ও অপসারণ", fontWeight = FontWeight.Bold)
+                                    Text("স্বত্ব সংক্রান্ত তথ্য ও অপসারণের অনুরোধ", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
+                        }
 
-                            if (showSubmitLink) {
-                                if (renderedBefore) {
-                                    HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { LegalLinks.openMailtoUrl(context, LegalLinks.SUBMIT_PAPER_URL) }
-                                        .padding(vertical = 8.dp)
-                                        .testTag("legal_submit_paper_row"),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.Filled.Email, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                    Spacer(modifier = Modifier.width(14.dp))
-                                    Column {
-                                        Text("পত্রিকা জমা দিন", fontWeight = FontWeight.Bold)
-                                        Text("ইমেইলে নতুন পত্রিকার তথ্য পাঠান", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
+                        if (showSubmitLink) {
+                            if (renderedBefore) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(vertical = 6.dp),
+                                    color = glassStyle.rimBottomEnd.copy(alpha = 0.7f)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { LegalLinks.openMailtoUrl(context, LegalLinks.SUBMIT_PAPER_URL) }
+                                    .padding(vertical = 8.dp)
+                                    .testTag("legal_submit_paper_row"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.Email, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column {
+                                    Text("পত্রিকা জমা দিন", fontWeight = FontWeight.Bold)
+                                    Text("ইমেইলে নতুন পত্রিকার তথ্য পাঠান", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -1058,6 +1048,207 @@ fun SettingsScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun SettingsGlassSectionCard(
+    glassStyle: LiquidGlassStyle,
+    contentPadding: Dp = 16.dp,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .liquidGlassCard(
+                shape = RoundedCornerShape(18.dp),
+                style = glassStyle,
+                containerColor = glassStyle.cardContainer,
+                borderWidth = 0.9.dp
+            )
+    ) {
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(contentPadding),
+                content = content
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsGlassSegmentedRow(
+    options: List<Pair<String, String>>,
+    selectedKey: String,
+    reducedMotion: Boolean,
+    glassStyle: LiquidGlassStyle,
+    fontSize: TextUnit = 13.sp,
+    onSelect: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .liquidGlassCard(
+                shape = RoundedCornerShape(16.dp),
+                style = glassStyle,
+                containerColor = glassStyle.chipContainer,
+                borderWidth = 0.85.dp,
+                specularStrength = 0.85f
+            )
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        options.forEach { (key, label) ->
+            val isSelected = selectedKey == key
+            val tabInteraction = remember(key) { MutableInteractionSource() }
+            val activeBg = MaterialTheme.colorScheme.primary.copy(
+                alpha = if (glassStyle.isDark) 0.90f else 0.95f
+            )
+            val tabBg by animateColorAsState(
+                targetValue = if (isSelected) activeBg else Color.Transparent,
+                animationSpec = tween(
+                    durationMillis = if (reducedMotion) 0 else MotionTokens.NORMAL_MS,
+                    easing = FastOutSlowInEasing
+                ),
+                label = "settingsSegBg"
+            )
+            val tabTextColor by animateColorAsState(
+                targetValue = if (isSelected) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                animationSpec = tween(
+                    durationMillis = if (reducedMotion) 0 else MotionTokens.FAST_MS,
+                    easing = FastOutSlowInEasing
+                ),
+                label = "settingsSegText"
+            )
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 38.dp)
+                    .semantics { this.selected = isSelected }
+                    .pressScaleEffect(tabInteraction, pressedScale = 0.97f)
+                    .then(
+                        if (isSelected) {
+                            Modifier.liquidGlassCard(
+                                shape = RoundedCornerShape(12.dp),
+                                style = glassStyle,
+                                containerColor = tabBg,
+                                borderWidth = 0.8.dp,
+                                specularStrength = 0.95f
+                            )
+                        } else {
+                            Modifier.clip(RoundedCornerShape(12.dp))
+                        }
+                    )
+                    .clickable(
+                        interactionSource = tabInteraction,
+                        indication = LocalIndication.current,
+                        role = Role.Tab,
+                        onClick = { onSelect(key) }
+                    )
+                    .padding(horizontal = 6.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    fontSize = fontSize,
+                    color = tabTextColor,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsGlassChip(
+    label: String,
+    selected: Boolean,
+    reducedMotion: Boolean,
+    glassStyle: LiquidGlassStyle,
+    trailingIcon: ImageVector? = null,
+    trailingIconDescription: String? = null,
+    onClick: () -> Unit
+) {
+    val chipInteraction = remember { MutableInteractionSource() }
+    val targetBg = if (selected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = if (glassStyle.isDark) 0.90f else 0.95f)
+    } else {
+        glassStyle.chipContainer
+    }
+    val chipBg by animateColorAsState(
+        targetValue = targetBg,
+        animationSpec = tween(
+            durationMillis = if (reducedMotion) 0 else MotionTokens.NORMAL_MS,
+            easing = FastOutSlowInEasing
+        ),
+        label = "settingsGlassChipBg"
+    )
+    val chipText by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        animationSpec = tween(
+            durationMillis = if (reducedMotion) 0 else MotionTokens.FAST_MS,
+            easing = FastOutSlowInEasing
+        ),
+        label = "settingsGlassChipText"
+    )
+
+    Box(
+        modifier = Modifier
+            .heightIn(min = 34.dp)
+            .semantics { this.selected = selected }
+            .pressScaleEffect(chipInteraction, pressedScale = 0.95f)
+            .liquidGlassCard(
+                shape = RoundedCornerShape(14.dp),
+                style = glassStyle,
+                containerColor = chipBg,
+                borderWidth = 0.85.dp,
+                specularStrength = if (selected) 0.95f else 0.85f
+            )
+            .clickable(
+                interactionSource = chipInteraction,
+                indication = LocalIndication.current,
+                role = Role.Checkbox,
+                onClick = onClick
+            )
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                color = chipText,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (trailingIcon != null) {
+                Icon(
+                    imageVector = trailingIcon,
+                    contentDescription = trailingIconDescription,
+                    tint = chipText,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        }
     }
 }
 

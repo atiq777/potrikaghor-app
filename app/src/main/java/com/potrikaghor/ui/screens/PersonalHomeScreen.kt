@@ -16,6 +16,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,23 +43,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -69,20 +72,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material.icons.filled.Hub
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.ui.platform.testTag
 import com.potrikaghor.data.AppStateRepository
 import com.potrikaghor.data.CachedHomeFeedResult
 import com.potrikaghor.data.NewsRepository
@@ -99,10 +103,13 @@ import com.potrikaghor.ui.components.EmptyState
 import com.potrikaghor.ui.components.MotionTokens
 import com.potrikaghor.ui.components.PaperAvatar
 import com.potrikaghor.ui.components.SkeletonCard
+import com.potrikaghor.ui.components.liquidGlassCard
 import com.potrikaghor.ui.components.pressScaleEffect
 import com.potrikaghor.ui.components.rememberReducedMotion
 import com.potrikaghor.ui.components.subtleClickable
 import com.potrikaghor.ui.theme.FlagRed
+import com.potrikaghor.ui.theme.LiquidGlassStyle
+import com.potrikaghor.ui.theme.LocalLiquidGlass
 import com.potrikaghor.ui.util.BengaliUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -610,8 +617,10 @@ fun PersonalHomeScreen(
 
     val searchBtnInteraction = remember { MutableInteractionSource() }
     val refreshBtnInteraction = remember { MutableInteractionSource() }
+    val glassStyle = LocalLiquidGlass.current
 
     Scaffold(
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
                 modifier = Modifier.graphicsLayer { alpha = headerAlpha },
@@ -638,13 +647,18 @@ fun PersonalHomeScreen(
                                 )
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Surface(
-                                shape = RoundedCornerShape(7.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer
+                            Box(
+                                modifier = Modifier.liquidGlassCard(
+                                    shape = RoundedCornerShape(8.dp),
+                                    style = glassStyle,
+                                    containerColor = glassStyle.activePillContainer,
+                                    borderWidth = 0.75.dp,
+                                    specularStrength = 0.75f
+                                )
                             ) {
                                 Text(
                                     text = "আমার নিউজ",
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontSize = 11.sp,
                                         lineHeight = 14.sp
@@ -669,19 +683,32 @@ fun PersonalHomeScreen(
                         onClick = onOpenSearch,
                         interactionSource = searchBtnInteraction,
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(40.dp)
                             .pressScaleEffect(searchBtnInteraction, pressedScale = 0.90f)
+                            .liquidGlassCard(
+                                shape = RoundedCornerShape(12.dp),
+                                style = glassStyle,
+                                containerColor = glassStyle.chipContainer,
+                                borderWidth = 0.8.dp
+                            )
                     ) {
                         Icon(Icons.Filled.Search, contentDescription = "অনুসন্ধান")
                     }
+                    Spacer(modifier = Modifier.width(6.dp))
                     IconButton(
                         onClick = { if (!isLoading) loadData(true) },
                         enabled = !isLoading,
                         interactionSource = refreshBtnInteraction,
                         modifier = Modifier
                             .testTag("home_refresh_button")
-                            .size(38.dp)
+                            .size(40.dp)
                             .pressScaleEffect(refreshBtnInteraction, pressedScale = 0.90f)
+                            .liquidGlassCard(
+                                shape = RoundedCornerShape(12.dp),
+                                style = glassStyle,
+                                containerColor = glassStyle.chipContainer,
+                                borderWidth = 0.8.dp
+                            )
                     ) {
                         Icon(
                             Icons.Filled.Refresh,
@@ -689,9 +716,11 @@ fun PersonalHomeScreen(
                             modifier = Modifier.graphicsLayer { rotationZ = refreshRotation }
                         )
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = glassStyle.floatingContainer
                 )
             )
         }
@@ -712,25 +741,8 @@ fun PersonalHomeScreen(
                 ) { idx ->
                     val cat = activeCategories[idx]
                     val isSelected = idx == selectedCategoryIndex
-                    val chipInteraction = remember { MutableInteractionSource() }
-                    val chipContainerColor by animateColorAsState(
-                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                        animationSpec = tween(
-                            durationMillis = if (reducedMotion) 0 else MotionTokens.NORMAL_MS,
-                            easing = FastOutSlowInEasing
-                        ),
-                        label = "catChipBg"
-                    )
-                    val chipLabelColor by animateColorAsState(
-                        targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        animationSpec = tween(
-                            durationMillis = if (reducedMotion) 0 else MotionTokens.FAST_MS,
-                            easing = FastOutSlowInEasing
-                        ),
-                        label = "catChipLabel"
-                    )
-
-                    FilterChip(
+                    HomeLiquidGlassChip(
+                        label = cat.label,
                         selected = isSelected,
                         onClick = {
                             if (selectedCategoryIndex != idx) {
@@ -746,23 +758,10 @@ fun PersonalHomeScreen(
                                 loadData(true)
                             }
                         },
-                        interactionSource = chipInteraction,
-                        modifier = Modifier.pressScaleEffect(chipInteraction, pressedScale = 0.95f),
-                        label = {
-                            Text(
-                                text = cat.label,
-                                fontSize = 12.5.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = chipContainerColor,
-                            selectedLabelColor = chipLabelColor,
-                            containerColor = chipContainerColor,
-                            labelColor = chipLabelColor
-                        ),
                         shape = RoundedCornerShape(18.dp),
-                        border = null
+                        fontSize = 12.5.sp,
+                        reducedMotion = reducedMotion,
+                        glassStyle = glassStyle
                     )
                 }
             }
@@ -770,7 +769,7 @@ fun PersonalHomeScreen(
             // Secondary Division / District Filter Chips when "স্থানীয়" ("local") is selected
             AnimatedVisibility(visible = currentCat?.id == "local") {
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 3.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     items(
@@ -778,7 +777,8 @@ fun PersonalHomeScreen(
                         key = { it.id }
                     ) { region ->
                         val isRegionSelected = region.id == selectedLocalRegionId
-                        FilterChip(
+                        HomeLiquidGlassChip(
+                            label = region.nameBn,
                             selected = isRegionSelected,
                             onClick = {
                                 if (selectedLocalRegionId != region.id) {
@@ -794,27 +794,15 @@ fun PersonalHomeScreen(
                                     loadData(true)
                                 }
                             },
-                            leadingIcon = if (region.isDivision) {
-                                {
-                                    Icon(
-                                        imageVector = Icons.Filled.LocationOn,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-                            } else null,
-                            label = {
-                                Text(
-                                    text = region.nameBn,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = if (isRegionSelected) FontWeight.Bold else FontWeight.Medium
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                            shape = RoundedCornerShape(14.dp),
+                            fontSize = 11.5.sp,
+                            reducedMotion = reducedMotion,
+                            glassStyle = glassStyle,
+                            leadingIcon = if (region.isDivision) Icons.Filled.LocationOn else null,
+                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer.copy(
+                                alpha = if (glassStyle.isDark) 0.86f else 0.92f
                             ),
-                            shape = RoundedCornerShape(14.dp)
+                            selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer
                         )
                     }
                 }
@@ -824,7 +812,7 @@ fun PersonalHomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 2.dp),
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -836,13 +824,13 @@ fun PersonalHomeScreen(
                 }
                 feedModes.forEach { (mode, modeLabel) ->
                     val isModeSelected = currentFeedMode == mode
-                    val modeInteraction = remember(mode) { MutableInteractionSource() }
                     val modeTestTag = if (mode == HomeFeedMode.TOP_STORIES) {
                         "mode_chip_top_stories"
                     } else {
                         "mode_chip_latest_news"
                     }
-                    FilterChip(
+                    HomeLiquidGlassChip(
+                        label = modeLabel,
                         selected = isModeSelected,
                         onClick = {
                             if (currentFeedMode != mode) {
@@ -857,38 +845,19 @@ fun PersonalHomeScreen(
                                 loadData(true)
                             }
                         },
-                        interactionSource = modeInteraction,
-                        modifier = Modifier
-                            .testTag(modeTestTag)
-                            .pressScaleEffect(modeInteraction, pressedScale = 0.95f),
-                        leadingIcon = {
-                            Icon(
-                                imageVector = if (mode == HomeFeedMode.TOP_STORIES) {
-                                    Icons.Filled.Bolt
-                                } else {
-                                    Icons.Filled.Schedule
-                                },
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = modeLabel,
-                                fontSize = 12.sp,
-                                fontWeight = if (isModeSelected) FontWeight.Bold else FontWeight.Medium
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.primary,
-                            selectedLeadingIconColor = MaterialTheme.colorScheme.primary,
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            iconColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        ),
                         shape = RoundedCornerShape(14.dp),
-                        border = null
+                        fontSize = 12.sp,
+                        reducedMotion = reducedMotion,
+                        glassStyle = glassStyle,
+                        modifier = Modifier.testTag(modeTestTag),
+                        leadingIcon = if (mode == HomeFeedMode.TOP_STORIES) {
+                            Icons.Filled.Bolt
+                        } else {
+                            Icons.Filled.Schedule
+                        },
+                        selectedContainerColor = glassStyle.activePillContainer,
+                        selectedContentColor = MaterialTheme.colorScheme.primary,
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -997,18 +966,24 @@ fun PersonalHomeScreen(
                                         delayMillis = 0,
                                         initialOffsetYDp = 6.dp
                                     ) {
-                                        Card(
+                                        val continueInteraction = remember { MutableInteractionSource() }
+                                        Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .padding(horizontal = 14.dp, vertical = 4.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .subtleClickable(pressedScale = 0.985f) {
+                                                .pressScaleEffect(continueInteraction, pressedScale = 0.985f)
+                                                .liquidGlassCard(
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    style = glassStyle,
+                                                    containerColor = glassStyle.activePillContainer,
+                                                    borderWidth = 0.9.dp
+                                                )
+                                                .clickable(
+                                                    interactionSource = continueInteraction,
+                                                    indication = LocalIndication.current
+                                                ) {
                                                     navigateToReaderWithSave(recentPaper, recentPaper.openUrl, recentPaper.bn)
-                                                },
-                                            colors = CardDefaults.cardColors(
-                                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                                            ),
-                                            shape = RoundedCornerShape(12.dp)
+                                                }
                                         ) {
                                             Row(
                                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -1032,6 +1007,7 @@ fun PersonalHomeScreen(
                                                             fontSize = 14.5.sp,
                                                             lineHeight = 19.sp
                                                         ),
+                                                        color = MaterialTheme.colorScheme.onSurface,
                                                         fontWeight = FontWeight.Bold,
                                                         fontFamily = FontFamily.Serif,
                                                         maxLines = 1,
@@ -1169,19 +1145,24 @@ fun PersonalHomeScreen(
                                                         appRepo.isArticleRead(item.link, item.title)
                                                     }
 
-                                                    Card(
+                                                    val briefingInteraction = remember { MutableInteractionSource() }
+                                                    Box(
                                                         modifier = Modifier
                                                             .width(240.dp)
-                                                            .clip(RoundedCornerShape(14.dp))
-                                                            .subtleClickable(pressedScale = 0.982f) {
+                                                            .pressScaleEffect(briefingInteraction, pressedScale = 0.982f)
+                                                            .liquidGlassCard(
+                                                                shape = RoundedCornerShape(16.dp),
+                                                                style = glassStyle,
+                                                                containerColor = glassStyle.cardContainer,
+                                                                borderWidth = 0.9.dp
+                                                            )
+                                                            .clickable(
+                                                                interactionSource = briefingInteraction,
+                                                                indication = LocalIndication.current
+                                                            ) {
                                                                 appRepo.markArticleRead(item.link, item.title, paper.bn, paper.url)
                                                                 navigateToReaderWithSave(paper, item.link, item.title)
-                                                            },
-                                                        shape = RoundedCornerShape(14.dp),
-                                                        colors = CardDefaults.cardColors(
-                                                            containerColor = MaterialTheme.colorScheme.surface
-                                                        ),
-                                                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                                                            }
                                                     ) {
                                                         Column(modifier = Modifier.padding(8.dp)) {
                                                             // 16:9 Top Cover Image
@@ -1282,14 +1263,16 @@ fun PersonalHomeScreen(
                             // 3.5 Top Multi-Newspaper Coverage Preview Card (২.ক)
                             if (topMultiCoverage.isNotEmpty()) {
                                 item(key = "top_coverage_preview_card") {
-                                    Card(
+                                    Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                                        shape = RoundedCornerShape(14.dp),
-                                        colors = CardDefaults.cardColors(
-                                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
-                                        )
+                                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                                            .liquidGlassCard(
+                                                shape = RoundedCornerShape(16.dp),
+                                                style = glassStyle,
+                                                containerColor = glassStyle.cardContainer,
+                                                borderWidth = 0.9.dp
+                                            )
                                     ) {
                                         Column(modifier = Modifier.padding(12.dp)) {
                                             Row(
@@ -1311,6 +1294,7 @@ fun PersonalHomeScreen(
                                                             fontSize = 14.sp,
                                                             lineHeight = 18.sp
                                                         ),
+                                                        color = MaterialTheme.colorScheme.onSurface,
                                                         fontWeight = FontWeight.Bold,
                                                         fontFamily = FontFamily.Serif
                                                     )
@@ -1337,7 +1321,7 @@ fun PersonalHomeScreen(
                                                 if (idx > 0) {
                                                     HorizontalDivider(
                                                         modifier = Modifier.padding(vertical = 6.dp),
-                                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                                        color = glassStyle.rimBottomEnd.copy(alpha = 0.7f)
                                                     )
                                                 }
 
@@ -1359,6 +1343,7 @@ fun PersonalHomeScreen(
                                                                 fontSize = 13.5.sp,
                                                                 lineHeight = 18.5.sp
                                                             ),
+                                                            color = MaterialTheme.colorScheme.onSurface,
                                                             fontWeight = FontWeight.Bold,
                                                             fontFamily = FontFamily.Serif,
                                                             maxLines = 2,
@@ -1536,6 +1521,87 @@ private fun OncePerSessionReveal(
 }
 
 @Composable
+private fun HomeLiquidGlassChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    shape: RoundedCornerShape,
+    fontSize: TextUnit,
+    reducedMotion: Boolean,
+    glassStyle: LiquidGlassStyle,
+    modifier: Modifier = Modifier,
+    leadingIcon: ImageVector? = null,
+    selectedContainerColor: Color = MaterialTheme.colorScheme.primary.copy(
+        alpha = if (glassStyle.isDark) 0.90f else 0.95f
+    ),
+    selectedContentColor: Color = MaterialTheme.colorScheme.onPrimary,
+    unselectedContainerColor: Color = glassStyle.chipContainer,
+    unselectedContentColor: Color = MaterialTheme.colorScheme.onSurface
+) {
+    val chipInteraction = remember { MutableInteractionSource() }
+    val chipBg by animateColorAsState(
+        targetValue = if (selected) selectedContainerColor else unselectedContainerColor,
+        animationSpec = tween(
+            durationMillis = if (reducedMotion) 0 else MotionTokens.NORMAL_MS,
+            easing = FastOutSlowInEasing
+        ),
+        label = "homeGlassChipBg"
+    )
+    val chipText by animateColorAsState(
+        targetValue = if (selected) selectedContentColor else unselectedContentColor,
+        animationSpec = tween(
+            durationMillis = if (reducedMotion) 0 else MotionTokens.FAST_MS,
+            easing = FastOutSlowInEasing
+        ),
+        label = "homeGlassChipText"
+    )
+
+    Box(
+        modifier = modifier
+            .heightIn(min = 36.dp)
+            .semantics { this.selected = selected }
+            .pressScaleEffect(chipInteraction, pressedScale = 0.95f)
+            .liquidGlassCard(
+                shape = shape,
+                style = glassStyle,
+                containerColor = chipBg,
+                borderWidth = 0.85.dp,
+                specularStrength = if (selected) 0.95f else 0.85f
+            )
+            .clickable(
+                interactionSource = chipInteraction,
+                indication = LocalIndication.current,
+                role = Role.Checkbox,
+                onClick = onClick
+            )
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            if (leadingIcon != null) {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = chipText,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Text(
+                text = label,
+                fontSize = fontSize,
+                color = chipText,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 fun LeadStoryCard(
     coverage: Coverage,
     appRepo: AppStateRepository,
@@ -1546,6 +1612,8 @@ fun LeadStoryCard(
 ) {
     val mainItem = coverage.items.firstOrNull() ?: return
     val reducedMotion = rememberReducedMotion()
+    val glassStyle = LocalLiquidGlass.current
+    val cardInteraction = remember { MutableInteractionSource() }
     var expanded by remember(mainItem.link, mainItem.title) { mutableStateOf(false) }
     val paper = remember(mainItem.source, mainItem.link) {
         appRepo.allPapers.firstOrNull { it.bn == mainItem.source || it.en == mainItem.source }
@@ -1568,20 +1636,24 @@ fun LeadStoryCard(
 
     val isLeadRead = isRead
 
-    Card(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .subtleClickable(pressedScale = 0.986f) {
+            .pressScaleEffect(cardInteraction, pressedScale = 0.986f)
+            .liquidGlassCard(
+                shape = RoundedCornerShape(16.dp),
+                style = glassStyle,
+                containerColor = glassStyle.cardContainer,
+                borderWidth = 0.9.dp
+            )
+            .clickable(
+                interactionSource = cardInteraction,
+                indication = LocalIndication.current
+            ) {
                 appRepo.markArticleRead(mainItem.link, mainItem.title, paper.bn, paper.url)
                 onOpenReader(paper, mainItem.link, mainItem.title)
-            },
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            }
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             ArticleCoverImage(
@@ -1642,13 +1714,20 @@ fun LeadStoryCard(
                     )
                 }
                 Spacer(modifier = Modifier.weight(1f))
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.tertiaryContainer
+                Box(
+                    modifier = Modifier.liquidGlassCard(
+                        shape = RoundedCornerShape(7.dp),
+                        style = glassStyle,
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(
+                            alpha = if (glassStyle.isDark) 0.72f else 0.84f
+                        ),
+                        borderWidth = 0.75.dp,
+                        specularStrength = 0.75f
+                    )
                 ) {
                     Text(
                         text = badgeLabel,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 10.sp,
                             lineHeight = 13.sp
@@ -1679,16 +1758,25 @@ fun LeadStoryCard(
             )
 
             if (multiCoverage) {
+                val expandInteraction = remember { MutableInteractionSource() }
                 Spacer(modifier = Modifier.height(8.dp))
-                Surface(
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .subtleClickable(pressedScale = 0.96f) { expanded = !expanded },
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer
+                        .pressScaleEffect(expandInteraction, pressedScale = 0.96f)
+                        .liquidGlassCard(
+                            shape = RoundedCornerShape(9.dp),
+                            style = glassStyle,
+                            containerColor = glassStyle.activePillContainer,
+                            borderWidth = 0.8.dp,
+                            specularStrength = 0.8f
+                        )
+                        .clickable(
+                            interactionSource = expandInteraction,
+                            indication = LocalIndication.current
+                        ) { expanded = !expanded }
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
@@ -1697,7 +1785,7 @@ fun LeadStoryCard(
                                 fontSize = 10.5.sp,
                                 lineHeight = 14.sp
                             ),
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(modifier = Modifier.width(3.dp))
@@ -1707,7 +1795,7 @@ fun LeadStoryCard(
                             modifier = Modifier
                                 .size(14.dp)
                                 .graphicsLayer { rotationZ = arrowRotation },
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
@@ -1811,6 +1899,8 @@ fun SmartStoryCard(
 ) {
     val mainItem = coverage.items.firstOrNull() ?: return
     val reducedMotion = rememberReducedMotion()
+    val glassStyle = LocalLiquidGlass.current
+    val cardInteraction = remember { MutableInteractionSource() }
     var expanded by remember(mainItem.link, mainItem.title) {
         mutableStateOf(false)
     }
@@ -1836,20 +1926,24 @@ fun SmartStoryCard(
 
     val isSmartRead = isRead
 
-    Card(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .subtleClickable(pressedScale = 0.985f) {
+            .pressScaleEffect(cardInteraction, pressedScale = 0.985f)
+            .liquidGlassCard(
+                shape = RoundedCornerShape(16.dp),
+                style = glassStyle,
+                containerColor = glassStyle.cardContainer,
+                borderWidth = 0.9.dp
+            )
+            .clickable(
+                interactionSource = cardInteraction,
+                indication = LocalIndication.current
+            ) {
                 appRepo.markArticleRead(mainItem.link, mainItem.title, paper.bn, paper.url)
                 onOpenReader(paper, mainItem.link, mainItem.title)
-            },
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+            }
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             // A) Top metadata row: small source logo + source name + relative time
@@ -1944,16 +2038,25 @@ fun SmartStoryCard(
 
             // Multi-source coverage control below the main content row
             if (multiCoverage) {
+                val expandInteraction = remember { MutableInteractionSource() }
                 Spacer(modifier = Modifier.height(6.dp))
-                Surface(
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .subtleClickable(pressedScale = 0.96f) { expanded = !expanded },
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer
+                        .pressScaleEffect(expandInteraction, pressedScale = 0.96f)
+                        .liquidGlassCard(
+                            shape = RoundedCornerShape(9.dp),
+                            style = glassStyle,
+                            containerColor = glassStyle.activePillContainer,
+                            borderWidth = 0.8.dp,
+                            specularStrength = 0.8f
+                        )
+                        .clickable(
+                            interactionSource = expandInteraction,
+                            indication = LocalIndication.current
+                        ) { expanded = !expanded }
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
@@ -1962,7 +2065,7 @@ fun SmartStoryCard(
                                 fontSize = 10.5.sp,
                                 lineHeight = 14.sp
                             ),
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(modifier = Modifier.width(3.dp))
@@ -1972,7 +2075,7 @@ fun SmartStoryCard(
                             modifier = Modifier
                                 .size(14.dp)
                                 .graphicsLayer { rotationZ = arrowRotation },
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
                 }

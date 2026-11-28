@@ -10,20 +10,15 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,27 +33,30 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -69,11 +67,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -89,9 +90,11 @@ import com.potrikaghor.ui.components.MotionTokens
 import com.potrikaghor.ui.components.PaperAvatar
 import com.potrikaghor.ui.components.SkeletonCard
 import com.potrikaghor.ui.components.SubtleContentReveal
+import com.potrikaghor.ui.components.liquidGlassCard
 import com.potrikaghor.ui.components.pressScaleEffect
 import com.potrikaghor.ui.components.rememberReducedMotion
-import com.potrikaghor.ui.components.subtleClickable
+import com.potrikaghor.ui.theme.LiquidGlassStyle
+import com.potrikaghor.ui.theme.LocalLiquidGlass
 import com.potrikaghor.ui.util.BengaliUtils
 import kotlinx.coroutines.launch
 
@@ -120,12 +123,78 @@ private fun SearchSectionLabel(text: String) {
     )
 }
 
+@Composable
+private fun SearchLiquidGlassChip(
+    label: String,
+    selected: Boolean,
+    reducedMotion: Boolean,
+    glassStyle: LiquidGlassStyle,
+    onClick: () -> Unit,
+    selectedContainerColor: Color = MaterialTheme.colorScheme.primary.copy(
+        alpha = if (glassStyle.isDark) 0.90f else 0.95f
+    ),
+    selectedContentColor: Color = MaterialTheme.colorScheme.onPrimary,
+    unselectedContainerColor: Color = glassStyle.chipContainer,
+    unselectedContentColor: Color = MaterialTheme.colorScheme.onSurface
+) {
+    val chipInteraction = remember { MutableInteractionSource() }
+    val chipBg by animateColorAsState(
+        targetValue = if (selected) selectedContainerColor else unselectedContainerColor,
+        animationSpec = tween(
+            durationMillis = if (reducedMotion) 0 else MotionTokens.NORMAL_MS,
+            easing = FastOutSlowInEasing
+        ),
+        label = "searchGlassChipBg"
+    )
+    val chipText by animateColorAsState(
+        targetValue = if (selected) selectedContentColor else unselectedContentColor,
+        animationSpec = tween(
+            durationMillis = if (reducedMotion) 0 else MotionTokens.FAST_MS,
+            easing = FastOutSlowInEasing
+        ),
+        label = "searchGlassChipText"
+    )
+
+    Box(
+        modifier = Modifier
+            .heightIn(min = 34.dp)
+            .semantics { this.selected = selected }
+            .pressScaleEffect(chipInteraction, pressedScale = 0.95f)
+            .liquidGlassCard(
+                shape = RoundedCornerShape(14.dp),
+                style = glassStyle,
+                containerColor = chipBg,
+                borderWidth = 0.85.dp,
+                specularStrength = if (selected) 0.95f else 0.85f
+            )
+            .clickable(
+                interactionSource = chipInteraction,
+                indication = LocalIndication.current,
+                role = Role.Checkbox,
+                onClick = onClick
+            )
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            color = chipText,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SearchPlaceChips(
     label: String,
     places: List<String>,
     query: String,
+    reducedMotion: Boolean,
+    glassStyle: LiquidGlassStyle,
     onPick: (String) -> Unit,
     trailingLabel: String? = null,
     onTrailingClick: (() -> Unit)? = null
@@ -134,37 +203,29 @@ private fun SearchPlaceChips(
     FlowRow(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 14.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(7.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+        verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         places.forEach { place ->
             val isSelected = query == place
-            FilterChip(
+            SearchLiquidGlassChip(
+                label = place,
                 selected = isSelected,
-                onClick = { onPick(place) },
-                label = { Text(place, fontSize = 12.sp) },
-                shape = RoundedCornerShape(14.dp),
-                colors = FilterChipDefaults.filterChipColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                ),
-                border = null
+                reducedMotion = reducedMotion,
+                glassStyle = glassStyle,
+                onClick = { onPick(place) }
             )
         }
         if (trailingLabel != null && onTrailingClick != null) {
-            FilterChip(
+            SearchLiquidGlassChip(
+                label = trailingLabel,
                 selected = false,
-                onClick = onTrailingClick,
-                label = { Text(trailingLabel, fontSize = 12.sp) },
-                shape = RoundedCornerShape(14.dp),
-                colors = FilterChipDefaults.filterChipColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    labelColor = MaterialTheme.colorScheme.onSecondaryContainer
-                ),
-                border = null
+                reducedMotion = reducedMotion,
+                glassStyle = glassStyle,
+                unselectedContainerColor = glassStyle.activePillContainer,
+                unselectedContentColor = MaterialTheme.colorScheme.primary,
+                onClick = onTrailingClick
             )
         }
     }
@@ -173,6 +234,8 @@ private fun SearchPlaceChips(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AllDistrictsDialog(
+    reducedMotion: Boolean,
+    glassStyle: LiquidGlassStyle,
     onDismiss: () -> Unit,
     onPick: (String) -> Unit
 ) {
@@ -190,19 +253,19 @@ private fun AllDistrictsDialog(
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                        modifier = Modifier.padding(top = 8.dp, bottom = 6.dp)
                     )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         districts.forEach { district ->
-                            FilterChip(
+                            SearchLiquidGlassChip(
+                                label = district,
                                 selected = false,
-                                onClick = { onPick(district) },
-                                label = { Text(district, fontSize = 12.sp) },
-                                shape = RoundedCornerShape(14.dp),
-                                border = null
+                                reducedMotion = reducedMotion,
+                                glassStyle = glassStyle,
+                                onClick = { onPick(district) }
                             )
                         }
                     }
@@ -290,10 +353,16 @@ fun SearchScreen(
 
     val quickTopics = listOf("আজকের শীর্ষ", "বাজেট", "রাজনীতি", "ক্রিকেট", "শেয়ারবাজার", "প্রযুক্তি", "চাকরি", "শিক্ষা")
     val backBtnInteraction = remember { MutableInteractionSource() }
+    val glassStyle = LocalLiquidGlass.current
 
     Scaffold(
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = glassStyle.floatingContainer
+                ),
                 title = {
                     Text(
                         text = "খবর অনুসন্ধান",
@@ -310,8 +379,15 @@ fun SearchScreen(
                         onClick = onBack,
                         interactionSource = backBtnInteraction,
                         modifier = Modifier
-                            .size(38.dp)
+                            .padding(start = 8.dp, end = 4.dp)
+                            .size(40.dp)
                             .pressScaleEffect(backBtnInteraction, pressedScale = 0.90f)
+                            .liquidGlassCard(
+                                shape = RoundedCornerShape(12.dp),
+                                style = glassStyle,
+                                containerColor = glassStyle.chipContainer,
+                                borderWidth = 0.8.dp
+                            )
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "ফিরে যান")
                     }
@@ -359,7 +435,13 @@ fun SearchScreen(
                     }
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = glassStyle.cardContainer,
+                    unfocusedContainerColor = glassStyle.chipContainer,
+                    unfocusedBorderColor = glassStyle.rimMid,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary
+                ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { doSearch(query, saveToHistory = true) })
             )
@@ -371,15 +453,17 @@ fun SearchScreen(
                 exit = fadeOut(tween(if (reducedMotion) 0 else MotionTokens.FAST_MS)) +
                     shrinkVertically(tween(if (reducedMotion) 0 else MotionTokens.FAST_MS))
             ) {
-                Surface(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 4.dp)
-                        .testTag("search_history_dropdown"),
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 2.dp,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        .testTag("search_history_dropdown")
+                        .liquidGlassCard(
+                            shape = RoundedCornerShape(16.dp),
+                            style = glassStyle,
+                            containerColor = glassStyle.floatingContainer,
+                            borderWidth = 0.9.dp
+                        )
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
@@ -413,7 +497,7 @@ fun SearchScreen(
                             }
                         }
 
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                        HorizontalDivider(color = glassStyle.rimBottomEnd.copy(alpha = 0.7f))
 
                         Column(
                             modifier = Modifier
@@ -465,7 +549,7 @@ fun SearchScreen(
                                 }
                                 if (idx < filteredHistory.lastIndex) {
                                     HorizontalDivider(
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                        color = glassStyle.rimBottomEnd.copy(alpha = 0.55f),
                                         modifier = Modifier.padding(horizontal = 14.dp)
                                     )
                                 }
@@ -483,41 +567,15 @@ fun SearchScreen(
             ) {
                 items(quickTopics, key = { it }) { topic ->
                     val isTopicSelected = query == topic
-                    val chipInteraction = remember { MutableInteractionSource() }
-                    val chipBg by animateColorAsState(
-                        targetValue = if (isTopicSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                        animationSpec = tween(
-                            durationMillis = if (reducedMotion) 0 else MotionTokens.NORMAL_MS,
-                            easing = FastOutSlowInEasing
-                        ),
-                        label = "searchTopicBg"
-                    )
-                    val chipText by animateColorAsState(
-                        targetValue = if (isTopicSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        animationSpec = tween(
-                            durationMillis = if (reducedMotion) 0 else MotionTokens.FAST_MS,
-                            easing = FastOutSlowInEasing
-                        ),
-                        label = "searchTopicText"
-                    )
-
-                    FilterChip(
+                    SearchLiquidGlassChip(
+                        label = topic,
                         selected = isTopicSelected,
+                        reducedMotion = reducedMotion,
+                        glassStyle = glassStyle,
                         onClick = {
                             query = topic
                             doSearch(topic, saveToHistory = true)
-                        },
-                        interactionSource = chipInteraction,
-                        modifier = Modifier.pressScaleEffect(chipInteraction, pressedScale = 0.95f),
-                        label = { Text(topic, fontSize = 12.sp) },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = chipBg,
-                            selectedLabelColor = chipText,
-                            containerColor = chipBg,
-                            labelColor = chipText
-                        ),
-                        border = null
+                        }
                     )
                 }
             }
@@ -527,6 +585,8 @@ fun SearchScreen(
                 label = "বিভাগ",
                 places = SearchDivisions,
                 query = query,
+                reducedMotion = reducedMotion,
+                glassStyle = glassStyle,
                 onPick = { place ->
                     query = place
                     doSearch(place, saveToHistory = true)
@@ -536,6 +596,8 @@ fun SearchScreen(
                 label = "জেলা",
                 places = SearchPopularDistricts,
                 query = query,
+                reducedMotion = reducedMotion,
+                glassStyle = glassStyle,
                 onPick = { place ->
                     query = place
                     doSearch(place, saveToHistory = true)
@@ -545,6 +607,8 @@ fun SearchScreen(
             )
             if (showAllDistricts) {
                 AllDistrictsDialog(
+                    reducedMotion = reducedMotion,
+                    glassStyle = glassStyle,
                     onDismiss = { showAllDistricts = false },
                     onPick = { place ->
                         showAllDistricts = false
@@ -626,20 +690,28 @@ fun SearchScreen(
                                     durationMillis = if (isFirstReveal) MotionTokens.REVEAL_MS else 0,
                                     initialOffsetYDp = if (isFirstReveal) 6.dp else 0.dp
                                 ) {
-                                    Card(
+                                    val resultInteraction = remember { MutableInteractionSource() }
+                                    Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 14.dp, vertical = 4.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .subtleClickable(pressedScale = 0.985f) {
+                                            .pressScaleEffect(resultInteraction, pressedScale = 0.985f)
+                                            .liquidGlassCard(
+                                                shape = RoundedCornerShape(16.dp),
+                                                style = glassStyle,
+                                                containerColor = glassStyle.cardContainer,
+                                                borderWidth = 0.9.dp
+                                            )
+                                            .clickable(
+                                                interactionSource = resultInteraction,
+                                                indication = LocalIndication.current
+                                            ) {
                                                 if (query.isNotBlank()) {
                                                     appRepo.addSearchQuery(query)
                                                 }
                                                 isSearchSuggestionsOpen = false
                                                 onOpenReader(paper, item.link, item.title)
-                                            },
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                            }
                                     ) {
                                         Column(modifier = Modifier.padding(11.dp)) {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -675,6 +747,7 @@ fun SearchScreen(
                                                     fontSize = 15.sp,
                                                     lineHeight = 20.5.sp
                                                 ),
+                                                color = MaterialTheme.colorScheme.onSurface,
                                                 fontWeight = FontWeight.Bold,
                                                 fontFamily = FontFamily.Serif
                                             )

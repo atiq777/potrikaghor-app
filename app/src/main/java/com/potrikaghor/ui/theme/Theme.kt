@@ -10,6 +10,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -202,24 +203,35 @@ fun PotrikaghorTheme(
         )
     )
 
-    // Keep the status bar icons (clock, battery %, network) readable on top of the real
+    val activeAccent = if (isDark) darkPrimary else primaryAccent
+    val liquidGlassStyle = provideLiquidGlassStyle(
+        colorScheme = colorScheme,
+        themeStyle = themeStyle,
+        accentColor = activeAccent
+    )
+
+    // Keep the status bar & navigation bar icons readable on top of the real
     // background: dark icons on light surfaces, light icons on dark surfaces.
     val view = LocalView.current
     if (!view.isInEditMode) {
-        val useDarkStatusBarIcons = colorScheme.surface.luminance() > 0.5f
+        val useDarkSystemBarIcons = colorScheme.surface.luminance() > 0.5f
         SideEffect {
             val window = view.context.findHostActivity()?.window
             if (window != null) {
-                WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = useDarkStatusBarIcons
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = useDarkSystemBarIcons
+                controller.isAppearanceLightNavigationBars = useDarkSystemBarIcons
             }
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = typography,
-        content = content
-    )
+    CompositionLocalProvider(LocalLiquidGlass provides liquidGlassStyle) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = typography,
+            content = content
+        )
+    }
 }
 
 private fun brightenAccentForDark(accent: Color): Color {

@@ -4,9 +4,11 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -36,21 +38,19 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -59,10 +59,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.potrikaghor.data.AppStateRepository
@@ -73,10 +77,12 @@ import com.potrikaghor.model.Paper
 import com.potrikaghor.ui.components.EmptyState
 import com.potrikaghor.ui.components.MotionTokens
 import com.potrikaghor.ui.components.PaperAvatar
+import com.potrikaghor.ui.components.liquidGlassCard
 import com.potrikaghor.ui.components.pressScaleEffect
 import com.potrikaghor.ui.components.rememberReducedMotion
-import com.potrikaghor.ui.components.subtleClickable
 import com.potrikaghor.ui.theme.FlagRed
+import com.potrikaghor.ui.theme.LiquidGlassStyle
+import com.potrikaghor.ui.theme.LocalLiquidGlass
 import com.potrikaghor.ui.util.BengaliUtils
 import java.net.URI
 
@@ -192,12 +198,18 @@ fun MyPapersScreen(
         }
     }
 
+    val glassStyle = LocalLiquidGlass.current
     val viewModeInteraction = remember { MutableInteractionSource() }
     val fabInteraction = remember { MutableInteractionSource() }
 
     Scaffold(
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = glassStyle.floatingContainer
+                ),
                 title = {
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -211,13 +223,17 @@ fun MyPapersScreen(
                                 )
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Surface(
-                                shape = RoundedCornerShape(7.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer
+                            Box(
+                                modifier = Modifier.liquidGlassCard(
+                                    shape = RoundedCornerShape(8.dp),
+                                    style = glassStyle,
+                                    containerColor = glassStyle.activePillContainer,
+                                    borderWidth = 0.8.dp
+                                )
                             ) {
                                 Text(
                                     text = "${BengaliUtils.bnDigits(filteredList.size)}টি",
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontSize = 11.sp,
                                         lineHeight = 14.sp
@@ -242,8 +258,14 @@ fun MyPapersScreen(
                         onClick = { appRepo.setGridView(!appState.gridView) },
                         interactionSource = viewModeInteraction,
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(40.dp)
                             .pressScaleEffect(viewModeInteraction, pressedScale = 0.90f)
+                            .liquidGlassCard(
+                                shape = RoundedCornerShape(12.dp),
+                                style = glassStyle,
+                                containerColor = glassStyle.chipContainer,
+                                borderWidth = 0.8.dp
+                            )
                     ) {
                         Crossfade(
                             targetState = appState.gridView,
@@ -259,6 +281,7 @@ fun MyPapersScreen(
                             )
                         }
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
                 }
             )
         },
@@ -267,6 +290,7 @@ fun MyPapersScreen(
                 onClick = onAddPaper,
                 interactionSource = fabInteraction,
                 modifier = Modifier.pressScaleEffect(fabInteraction, pressedScale = 0.95f),
+                shape = RoundedCornerShape(18.dp),
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary
             ) {
@@ -300,7 +324,13 @@ fun MyPapersScreen(
                     }
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = glassStyle.cardContainer,
+                    unfocusedContainerColor = glassStyle.chipContainer,
+                    unfocusedBorderColor = glassStyle.rimMid,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary
+                )
             )
 
             // Recently Read Row ("সম্প্রতি পড়া")
@@ -335,18 +365,27 @@ fun MyPapersScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(recentPapers, key = { "recent_${it.url}" }) { recentPaper ->
-                            Surface(
+                            val recentInteraction = remember { MutableInteractionSource() }
+                            val recentShape = RoundedCornerShape(14.dp)
+                            Box(
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
                                     .widthIn(max = 190.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .subtleClickable(pressedScale = 0.97f) {
+                                    .pressScaleEffect(recentInteraction, pressedScale = 0.97f)
+                                    .liquidGlassCard(
+                                        shape = recentShape,
+                                        style = glassStyle,
+                                        containerColor = glassStyle.cardContainer,
+                                        borderWidth = 0.85.dp
+                                    )
+                                    .clickable(
+                                        interactionSource = recentInteraction,
+                                        indication = LocalIndication.current
+                                    ) {
                                         appRepo.addRecent(recentPaper.url)
                                         onOpenReader(recentPaper, recentPaper.openUrl)
                                     },
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                                contentAlignment = Alignment.CenterStart
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -382,25 +421,8 @@ fun MyPapersScreen(
             ) {
                 items(availableCategories, key = { it.first }) { (id, label) ->
                     val isSelected = selectedCat == id
-                    val chipInteraction = remember { MutableInteractionSource() }
-                    val chipBg by animateColorAsState(
-                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                        animationSpec = tween(
-                            durationMillis = if (reducedMotion) 0 else MotionTokens.NORMAL_MS,
-                            easing = FastOutSlowInEasing
-                        ),
-                        label = "paperCatChipBg"
-                    )
-                    val chipText by animateColorAsState(
-                        targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        animationSpec = tween(
-                            durationMillis = if (reducedMotion) 0 else MotionTokens.FAST_MS,
-                            easing = FastOutSlowInEasing
-                        ),
-                        label = "paperCatChipText"
-                    )
-
-                    FilterChip(
+                    LiquidGlassFilterChip(
+                        label = label,
                         selected = isSelected,
                         onClick = {
                             selectedCat = id
@@ -409,23 +431,10 @@ fun MyPapersScreen(
                                 selectedDistrict = "all"
                             }
                         },
-                        interactionSource = chipInteraction,
-                        modifier = Modifier.pressScaleEffect(chipInteraction, pressedScale = 0.95f),
-                        label = {
-                            Text(
-                                text = label,
-                                fontSize = 12.5.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = chipBg,
-                            selectedLabelColor = chipText,
-                            containerColor = chipBg,
-                            labelColor = chipText
-                        ),
                         shape = RoundedCornerShape(16.dp),
-                        border = null
+                        fontSize = 12.5.sp,
+                        reducedMotion = reducedMotion,
+                        glassStyle = glassStyle
                     )
                 }
             }
@@ -444,18 +453,21 @@ fun MyPapersScreen(
                     "Mymensingh" to "ময়মনসিংহ"
                 )
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 3.dp),
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     items(divisions, key = { it.first }) { (divId, divLabel) ->
-                        FilterChip(
+                        LiquidGlassFilterChip(
+                            label = divLabel,
                             selected = selectedDivision == divId,
                             onClick = {
                                 selectedDivision = divId
                                 selectedDistrict = "all"
                             },
-                            label = { Text(divLabel, fontSize = 11.5.sp) },
-                            shape = RoundedCornerShape(14.dp)
+                            shape = RoundedCornerShape(14.dp),
+                            fontSize = 11.5.sp,
+                            reducedMotion = reducedMotion,
+                            glassStyle = glassStyle
                         )
                     }
                 }
@@ -474,15 +486,18 @@ fun MyPapersScreen(
                         listOf("all" to "সব জেলা") + availableDistricts.map { it to (DISTRICT_LABELS_BN[it] ?: it) }
                     }
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 3.dp),
                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         items(districtChips, key = { it.first }) { (distId, distLabel) ->
-                            FilterChip(
+                            LiquidGlassFilterChip(
+                                label = distLabel,
                                 selected = selectedDistrict == distId,
                                 onClick = { selectedDistrict = distId },
-                                label = { Text(distLabel, fontSize = 11.5.sp) },
-                                shape = RoundedCornerShape(14.dp)
+                                shape = RoundedCornerShape(14.dp),
+                                fontSize = 11.5.sp,
+                                reducedMotion = reducedMotion,
+                                glassStyle = glassStyle
                             )
                         }
                     }
@@ -594,6 +609,71 @@ fun MyPapersScreen(
 }
 
 @Composable
+private fun LiquidGlassFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    shape: RoundedCornerShape,
+    fontSize: TextUnit,
+    reducedMotion: Boolean,
+    glassStyle: LiquidGlassStyle
+) {
+    val chipInteraction = remember { MutableInteractionSource() }
+    val targetBg = if (selected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = if (glassStyle.isDark) 0.90f else 0.95f)
+    } else {
+        glassStyle.chipContainer
+    }
+    val chipBg by animateColorAsState(
+        targetValue = targetBg,
+        animationSpec = tween(
+            durationMillis = if (reducedMotion) 0 else MotionTokens.NORMAL_MS,
+            easing = FastOutSlowInEasing
+        ),
+        label = "glassChipBg"
+    )
+    val chipText by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        animationSpec = tween(
+            durationMillis = if (reducedMotion) 0 else MotionTokens.FAST_MS,
+            easing = FastOutSlowInEasing
+        ),
+        label = "glassChipText"
+    )
+
+    Box(
+        modifier = Modifier
+            .heightIn(min = 36.dp)
+            .semantics { this.selected = selected }
+            .pressScaleEffect(chipInteraction, pressedScale = 0.95f)
+            .liquidGlassCard(
+                shape = shape,
+                style = glassStyle,
+                containerColor = chipBg,
+                borderWidth = 0.85.dp,
+                specularStrength = if (selected) 0.95f else 0.85f
+            )
+            .clickable(
+                interactionSource = chipInteraction,
+                indication = LocalIndication.current,
+                role = Role.Checkbox,
+                onClick = onClick
+            )
+            .padding(horizontal = 13.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            fontSize = fontSize,
+            color = chipText,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
 fun MyPaperListItem(
     paper: Paper,
     isFav: Boolean,
@@ -603,6 +683,9 @@ fun MyPaperListItem(
     onToggleHide: () -> Unit
 ) {
     val reducedMotion = rememberReducedMotion()
+    val glassStyle = LocalLiquidGlass.current
+    val cardShape = RoundedCornerShape(14.dp)
+    val cardInteraction = remember { MutableInteractionSource() }
     val favInteraction = remember { MutableInteractionSource() }
     val editInteraction = remember { MutableInteractionSource() }
     val starTint by animateColorAsState(
@@ -614,15 +697,22 @@ fun MyPaperListItem(
         label = "listStarTint"
     )
 
-    Card(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 3.5.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .subtleClickable(pressedScale = 0.985f, onClick = onOpen),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+            .padding(horizontal = 14.dp, vertical = 4.dp)
+            .pressScaleEffect(cardInteraction, pressedScale = 0.985f)
+            .liquidGlassCard(
+                shape = cardShape,
+                style = glassStyle,
+                containerColor = glassStyle.cardContainer,
+                borderWidth = 0.9.dp
+            )
+            .clickable(
+                interactionSource = cardInteraction,
+                indication = LocalIndication.current,
+                onClick = onOpen
+            )
     ) {
         Row(
             modifier = Modifier.padding(10.dp),
@@ -634,6 +724,7 @@ fun MyPaperListItem(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = paper.bn,
+                        color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontSize = 15.sp,
                             lineHeight = 20.sp
@@ -720,6 +811,9 @@ fun MyPaperGridItem(
     onFixUrl: () -> Unit
 ) {
     val reducedMotion = rememberReducedMotion()
+    val glassStyle = LocalLiquidGlass.current
+    val cardShape = RoundedCornerShape(16.dp)
+    val cardInteraction = remember { MutableInteractionSource() }
     val favInteraction = remember { MutableInteractionSource() }
     val starTint by animateColorAsState(
         targetValue = if (isFav) FlagRed else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -730,14 +824,21 @@ fun MyPaperGridItem(
         label = "gridStarTint"
     )
 
-    Card(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .subtleClickable(pressedScale = 0.98f, onClick = onOpen),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+            .pressScaleEffect(cardInteraction, pressedScale = 0.98f)
+            .liquidGlassCard(
+                shape = cardShape,
+                style = glassStyle,
+                containerColor = glassStyle.cardContainer,
+                borderWidth = 0.9.dp
+            )
+            .clickable(
+                interactionSource = cardInteraction,
+                indication = LocalIndication.current,
+                onClick = onOpen
+            )
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             Row(
@@ -763,7 +864,7 @@ fun MyPaperGridItem(
                     ) { favored ->
                         Icon(
                             imageVector = if (favored) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                            contentDescription = null,
+                            contentDescription = "পছন্দের তালিকা",
                             tint = starTint,
                             modifier = Modifier.size(19.dp)
                         )
@@ -773,6 +874,7 @@ fun MyPaperGridItem(
             Spacer(modifier = Modifier.height(7.dp))
             Text(
                 text = paper.bn,
+                color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontSize = 14.5.sp,
                     lineHeight = 19.sp

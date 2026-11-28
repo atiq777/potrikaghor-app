@@ -1,6 +1,7 @@
 package com.potrikaghor.ui.screens
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -8,9 +9,11 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,8 +34,6 @@ import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,12 +41,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -57,9 +56,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.potrikaghor.data.AppStateRepository
@@ -72,9 +76,12 @@ import com.potrikaghor.ui.components.EmptyState
 import com.potrikaghor.ui.components.MotionTokens
 import com.potrikaghor.ui.components.PaperAvatar
 import com.potrikaghor.ui.components.SkeletonCard
+import com.potrikaghor.ui.components.liquidGlassCard
 import com.potrikaghor.ui.components.pressScaleEffect
 import com.potrikaghor.ui.components.rememberReducedMotion
 import com.potrikaghor.ui.components.subtleClickable
+import com.potrikaghor.ui.theme.LiquidGlassStyle
+import com.potrikaghor.ui.theme.LocalLiquidGlass
 import com.potrikaghor.ui.util.BengaliUtils
 import kotlinx.coroutines.launch
 
@@ -348,10 +355,16 @@ fun CoverageScreen(
         0f
     }
     val refreshInteraction = remember { MutableInteractionSource() }
+    val glassStyle = LocalLiquidGlass.current
 
     Scaffold(
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = glassStyle.floatingContainer
+                ),
                 title = {
                     Column {
                         Text(
@@ -379,8 +392,14 @@ fun CoverageScreen(
                         enabled = !isBusy,
                         interactionSource = refreshInteraction,
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(40.dp)
                             .pressScaleEffect(refreshInteraction, pressedScale = 0.90f)
+                            .liquidGlassCard(
+                                shape = RoundedCornerShape(12.dp),
+                                style = glassStyle,
+                                containerColor = glassStyle.chipContainer,
+                                borderWidth = 0.8.dp
+                            )
                     ) {
                         Icon(
                             Icons.Filled.Refresh,
@@ -388,6 +407,7 @@ fun CoverageScreen(
                             modifier = Modifier.graphicsLayer { rotationZ = refreshRotation }
                         )
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
                 }
             )
         }
@@ -398,46 +418,22 @@ fun CoverageScreen(
                 .padding(innerPadding)
         ) {
             // Edition Toggle: Bangladesh vs International
-            SingleChoiceSegmentedButtonRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
-            ) {
-                SegmentedButton(
-                    selected = !isIntl,
-                    onClick = {
-                        if (isIntl) {
-                            stateHolder.saveScrollPosition(
-                                cacheKey = activeKey,
-                                index = listState.firstVisibleItemIndex,
-                                offset = listState.firstVisibleItemScrollOffset
-                            )
-                            stateHolder.isIntl = false
-                            isIntl = false
-                        }
-                    },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
-                ) {
-                    Text("বাংলাদেশ সংস্করণ", fontSize = 12.5.sp)
+            CoverageGlassEditionSwitch(
+                isIntl = isIntl,
+                reducedMotion = reducedMotion,
+                glassStyle = glassStyle,
+                onSelectEdition = { targetIntl ->
+                    if (isIntl != targetIntl) {
+                        stateHolder.saveScrollPosition(
+                            cacheKey = activeKey,
+                            index = listState.firstVisibleItemIndex,
+                            offset = listState.firstVisibleItemScrollOffset
+                        )
+                        stateHolder.isIntl = targetIntl
+                        isIntl = targetIntl
+                    }
                 }
-                SegmentedButton(
-                    selected = isIntl,
-                    onClick = {
-                        if (!isIntl) {
-                            stateHolder.saveScrollPosition(
-                                cacheKey = activeKey,
-                                index = listState.firstVisibleItemIndex,
-                                offset = listState.firstVisibleItemScrollOffset
-                            )
-                            stateHolder.isIntl = true
-                            isIntl = true
-                        }
-                    },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
-                ) {
-                    Text("আন্তর্জাতিক", fontSize = 12.5.sp)
-                }
-            }
+            )
 
             if (uiState.isRefreshing && uiState.coverageList.isNotEmpty()) {
                 LinearProgressIndicator(
@@ -573,6 +569,102 @@ fun CoverageScreen(
 }
 
 @Composable
+private fun CoverageGlassEditionSwitch(
+    isIntl: Boolean,
+    reducedMotion: Boolean,
+    glassStyle: LiquidGlassStyle,
+    onSelectEdition: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .liquidGlassCard(
+                shape = RoundedCornerShape(18.dp),
+                style = glassStyle,
+                containerColor = glassStyle.chipContainer,
+                borderWidth = 0.85.dp,
+                specularStrength = 0.85f
+            )
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val options = remember {
+            listOf(
+                false to "বাংলাদেশ সংস্করণ",
+                true to "আন্তর্জাতিক"
+            )
+        }
+        options.forEach { (targetIntl, label) ->
+            val isSelected = isIntl == targetIntl
+            val tabInteraction = remember(targetIntl) { MutableInteractionSource() }
+            val activeBg = MaterialTheme.colorScheme.primary.copy(
+                alpha = if (glassStyle.isDark) 0.90f else 0.95f
+            )
+            val tabBg by animateColorAsState(
+                targetValue = if (isSelected) activeBg else Color.Transparent,
+                animationSpec = tween(
+                    durationMillis = if (reducedMotion) 0 else MotionTokens.NORMAL_MS,
+                    easing = FastOutSlowInEasing
+                ),
+                label = "coverageEditionBg"
+            )
+            val tabTextColor by animateColorAsState(
+                targetValue = if (isSelected) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                animationSpec = tween(
+                    durationMillis = if (reducedMotion) 0 else MotionTokens.FAST_MS,
+                    easing = FastOutSlowInEasing
+                ),
+                label = "coverageEditionText"
+            )
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 38.dp)
+                    .semantics { this.selected = isSelected }
+                    .pressScaleEffect(tabInteraction, pressedScale = 0.97f)
+                    .then(
+                        if (isSelected) {
+                            Modifier.liquidGlassCard(
+                                shape = RoundedCornerShape(14.dp),
+                                style = glassStyle,
+                                containerColor = tabBg,
+                                borderWidth = 0.8.dp,
+                                specularStrength = 0.95f
+                            )
+                        } else {
+                            Modifier.clip(RoundedCornerShape(14.dp))
+                        }
+                    )
+                    .clickable(
+                        interactionSource = tabInteraction,
+                        indication = LocalIndication.current,
+                        role = Role.Tab,
+                        onClick = { onSelectEdition(targetIntl) }
+                    )
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 12.5.sp,
+                    color = tabTextColor,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun CoverageDetailCard(
     coverage: Coverage,
     appRepo: AppStateRepository,
@@ -583,13 +675,18 @@ fun CoverageDetailCard(
     val collapsible = coverage.items.size > 2
     var expanded by remember(coverage.items.firstOrNull()?.link) { mutableStateOf(false) }
     val visibleItems = if (!collapsible || expanded) coverage.items else coverage.items.take(1)
-    Card(
+    val glassStyle = LocalLiquidGlass.current
+
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 4.5.dp),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+            .padding(horizontal = 14.dp, vertical = 4.5.dp)
+            .liquidGlassCard(
+                shape = RoundedCornerShape(16.dp),
+                style = glassStyle,
+                containerColor = glassStyle.cardContainer,
+                borderWidth = 0.9.dp
+            )
     ) {
         Column(modifier = Modifier.padding(11.dp)) {
             Row(
@@ -597,13 +694,18 @@ fun CoverageDetailCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    shape = RoundedCornerShape(7.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer
+                Box(
+                    modifier = Modifier.liquidGlassCard(
+                        shape = RoundedCornerShape(8.dp),
+                        style = glassStyle,
+                        containerColor = glassStyle.activePillContainer,
+                        borderWidth = 0.75.dp,
+                        specularStrength = 0.75f
+                    )
                 ) {
                     Text(
                         text = "${BengaliUtils.bnDigits(coverage.count)}টি পত্রিকায় কভার হয়েছে",
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 10.5.sp,
                             lineHeight = 14.sp
@@ -687,7 +789,10 @@ fun CoverageDetailCard(
                 }
 
                 if (idx < visibleItems.size - 1) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 3.dp))
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 3.dp),
+                        color = glassStyle.rimBottomEnd.copy(alpha = 0.7f)
+                    )
                 }
             }
 

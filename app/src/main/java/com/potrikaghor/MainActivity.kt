@@ -26,7 +26,9 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -47,6 +49,7 @@ import com.potrikaghor.ui.ads.AdMobConfig
 import com.potrikaghor.ui.components.BrandedLoadingIndicator
 import com.potrikaghor.ui.components.NavCapsule
 import com.potrikaghor.ui.components.NavItemSpec
+import com.potrikaghor.ui.components.liquidGlassAmbientBackdrop
 import com.potrikaghor.ui.dialogs.AddPaperDialog
 import com.potrikaghor.ui.dialogs.FixUrlDialog
 import com.potrikaghor.ui.screens.BookmarksScreen
@@ -272,6 +275,10 @@ fun PotrikaghorApp(
             }
             is Screen.Main -> {
                 Scaffold(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .liquidGlassAmbientBackdrop(baseColor = MaterialTheme.colorScheme.background),
+                    containerColor = ComposeColor.Transparent,
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     bottomBar = {
                         NavCapsule(

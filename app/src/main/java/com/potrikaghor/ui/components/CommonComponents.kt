@@ -8,10 +8,13 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -32,6 +35,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -91,10 +95,12 @@ import com.potrikaghor.data.ImagePipelineDiagnostic
 import com.potrikaghor.data.NewsRepository
 import com.potrikaghor.model.NewsItem
 import com.potrikaghor.model.Paper
-import com.potrikaghor.ui.theme.AmoledCard
 import com.potrikaghor.ui.theme.FlagRed
-import com.potrikaghor.ui.theme.InkColor
+import com.potrikaghor.ui.theme.LocalLiquidGlass
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import com.potrikaghor.ui.util.BengaliUtils
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -706,88 +712,162 @@ fun NavCapsule(
     items: List<NavItemSpec>,
     modifier: Modifier = Modifier
 ) {
-    val isDark = MaterialTheme.colorScheme.background.red < 0.2f
+    val glassStyle = LocalLiquidGlass.current
+    val colorScheme = MaterialTheme.colorScheme
     val reducedMotion = rememberReducedMotion()
-    val containerColor = if (isDark) {
-        AmoledCard.copy(alpha = 0.96f)
+    val capsuleShape = RoundedCornerShape(28.dp)
+    val pillShape = RoundedCornerShape(22.dp)
+
+    val unselectedTint = if (glassStyle.isDark) {
+        Color.White.copy(alpha = 0.74f)
     } else {
-        InkColor.copy(alpha = 0.94f)
+        colorScheme.onSurface.copy(alpha = 0.72f)
     }
-    val borderColor = if (isDark) {
-        Color.White.copy(alpha = 0.14f)
+    val selectedPillBase = colorScheme.primary.copy(
+        alpha = if (glassStyle.isDark) 0.88f else 0.94f
+    )
+    val selectedRimHighlight = if (glassStyle.isDark) {
+        Color.White.copy(alpha = 0.34f)
     } else {
-        Color.White.copy(alpha = 0.18f)
+        Color.White.copy(alpha = 0.58f)
     }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .padding(horizontal = 14.dp, vertical = 6.dp)
     ) {
-        Surface(
+        LiquidGlassSurface(
             modifier = Modifier
                 .fillMaxWidth()
-                .shadow(10.dp, RoundedCornerShape(24.dp)),
-            shape = RoundedCornerShape(24.dp),
-            color = containerColor,
-            border = BorderStroke(0.8.dp, borderColor)
+                .testTag("nav_capsule"),
+            shape = capsuleShape,
+            style = glassStyle,
+            containerColor = glassStyle.floatingContainer,
+            borderWidth = 1.dp,
+            shadowElevation = 10.dp,
+            enableBlur = true,
+            blurRadius = 14.dp
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 5.dp, vertical = 5.dp),
+                    .padding(horizontal = 5.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 items.forEachIndexed { index, item ->
-                    val selected = index == selectedIndex
+                    val isSelected = index == selectedIndex
                     val interactionSource = remember { MutableInteractionSource() }
+
                     val bgColor by animateColorAsState(
-                        targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                        animationSpec = tween(
-                            durationMillis = if (reducedMotion) 0 else MotionTokens.NORMAL_MS,
-                            easing = FastOutSlowInEasing
-                        ),
-                        label = "navBg"
+                        targetValue = if (isSelected) selectedPillBase else Color.Transparent,
+                        animationSpec = if (reducedMotion) {
+                            snap()
+                        } else {
+                            tween(
+                                durationMillis = MotionTokens.NORMAL_MS,
+                                easing = FastOutSlowInEasing
+                            )
+                        },
+                        label = "navPillBg"
+                    )
+                    val pillBorderAlpha by animateFloatAsState(
+                        targetValue = if (isSelected) 1f else 0f,
+                        animationSpec = if (reducedMotion) {
+                            snap()
+                        } else {
+                            spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        },
+                        label = "navPillBorderAlpha"
                     )
                     val tint by animateColorAsState(
-                        targetValue = if (selected) Color.White else Color.White.copy(alpha = 0.72f),
-                        animationSpec = tween(
-                            durationMillis = if (reducedMotion) 0 else MotionTokens.FAST_MS,
-                            easing = FastOutSlowInEasing
-                        ),
+                        targetValue = if (isSelected) colorScheme.onPrimary else unselectedTint,
+                        animationSpec = if (reducedMotion) {
+                            snap()
+                        } else {
+                            tween(
+                                durationMillis = MotionTokens.FAST_MS,
+                                easing = FastOutSlowInEasing
+                            )
+                        },
                         label = "navTint"
                     )
                     val iconScale by animateFloatAsState(
-                        targetValue = if (selected && !reducedMotion) 1.05f else 1f,
-                        animationSpec = tween(
-                            durationMillis = if (reducedMotion) 0 else MotionTokens.FAST_MS,
-                            easing = FastOutSlowInEasing
-                        ),
+                        targetValue = if (isSelected && !reducedMotion) 1.07f else 1f,
+                        animationSpec = if (reducedMotion) {
+                            snap()
+                        } else {
+                            spring(
+                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            )
+                        },
                         label = "navIconScale"
                     )
 
+                    val pillBorderStroke = if (pillBorderAlpha > 0.02f) {
+                        BorderStroke(
+                            width = 0.85.dp,
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    selectedRimHighlight.copy(alpha = selectedRimHighlight.alpha * pillBorderAlpha),
+                                    Color.White.copy(alpha = 0.10f * pillBorderAlpha)
+                                )
+                            )
+                        )
+                    } else {
+                        null
+                    }
+
                     Surface(
                         modifier = Modifier
-                            .pressScaleEffect(interactionSource = interactionSource, pressedScale = 0.95f)
-                            .clip(RoundedCornerShape(18.dp))
+                            .then(if (isSelected) Modifier.weight(1f, fill = false) else Modifier)
+                            .testTag("nav_tab_$index")
+                            .semantics { selected = isSelected }
+                            .pressScaleEffect(interactionSource = interactionSource, pressedScale = 0.94f)
+                            .clip(pillShape)
                             .clickable(
                                 interactionSource = interactionSource,
-                                indication = LocalIndication.current
+                                indication = LocalIndication.current,
+                                role = Role.Tab
                             ) { onSelectIndex(index) },
-                        shape = RoundedCornerShape(18.dp),
-                        color = bgColor
+                        shape = pillShape,
+                        color = bgColor,
+                        border = pillBorderStroke
                     ) {
                         Row(
                             modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .drawBehind {
+                                    if (pillBorderAlpha > 0.02f) {
+                                        drawRect(
+                                            brush = Brush.verticalGradient(
+                                                colors = listOf(
+                                                    Color.White.copy(alpha = 0.22f * pillBorderAlpha),
+                                                    Color.Transparent
+                                                ),
+                                                startY = 0f,
+                                                endY = size.height * 0.55f
+                                            )
+                                        )
+                                    }
+                                }
                                 .animateContentSize(
-                                    animationSpec = tween(
-                                        durationMillis = if (reducedMotion) 0 else MotionTokens.NORMAL_MS,
-                                        easing = FastOutSlowInEasing
-                                    )
+                                    animationSpec = if (reducedMotion) {
+                                        snap()
+                                    } else {
+                                        spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        )
+                                    }
                                 )
-                                .padding(horizontal = if (selected) 11.dp else 9.dp, vertical = 6.dp),
+                                .padding(horizontal = if (isSelected) 11.dp else 8.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
@@ -800,11 +880,11 @@ fun NavCapsule(
                                     }
                                 ) {
                                     Icon(
-                                        imageVector = if (selected) item.selectedIcon else item.icon,
+                                        imageVector = if (isSelected) item.selectedIcon else item.icon,
                                         contentDescription = item.label,
                                         tint = tint,
                                         modifier = Modifier
-                                            .size(19.dp)
+                                            .size(20.dp)
                                             .graphicsLayer {
                                                 scaleX = iconScale
                                                 scaleY = iconScale
@@ -813,11 +893,11 @@ fun NavCapsule(
                                 }
                             } else {
                                 Icon(
-                                    imageVector = if (selected) item.selectedIcon else item.icon,
+                                    imageVector = if (isSelected) item.selectedIcon else item.icon,
                                     contentDescription = item.label,
                                     tint = tint,
                                     modifier = Modifier
-                                        .size(19.dp)
+                                        .size(20.dp)
                                         .graphicsLayer {
                                             scaleX = iconScale
                                             scaleY = iconScale
@@ -826,41 +906,50 @@ fun NavCapsule(
                             }
 
                             AnimatedVisibility(
-                                visible = selected,
-                                enter = expandHorizontally(
-                                    animationSpec = tween(
-                                        durationMillis = if (reducedMotion) 0 else MotionTokens.NORMAL_MS,
-                                        easing = FastOutSlowInEasing
+                                visible = isSelected,
+                                enter = if (reducedMotion) {
+                                    fadeIn(snap())
+                                } else {
+                                    expandHorizontally(
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        )
+                                    ) + fadeIn(
+                                        animationSpec = tween(
+                                            durationMillis = MotionTokens.FAST_MS,
+                                            easing = FastOutSlowInEasing
+                                        )
                                     )
-                                ) + fadeIn(
-                                    animationSpec = tween(
-                                        durationMillis = if (reducedMotion) 0 else MotionTokens.FAST_MS,
-                                        easing = FastOutSlowInEasing
+                                },
+                                exit = if (reducedMotion) {
+                                    fadeOut(snap())
+                                } else {
+                                    shrinkHorizontally(
+                                        animationSpec = tween(
+                                            durationMillis = MotionTokens.FAST_MS,
+                                            easing = FastOutSlowInEasing
+                                        )
+                                    ) + fadeOut(
+                                        animationSpec = tween(
+                                            durationMillis = 120,
+                                            easing = FastOutSlowInEasing
+                                        )
                                     )
-                                ),
-                                exit = shrinkHorizontally(
-                                    animationSpec = tween(
-                                        durationMillis = if (reducedMotion) 0 else MotionTokens.FAST_MS,
-                                        easing = FastOutSlowInEasing
-                                    )
-                                ) + fadeOut(
-                                    animationSpec = tween(
-                                        durationMillis = if (reducedMotion) 0 else 120,
-                                        easing = FastOutSlowInEasing
-                                    )
-                                )
+                                }
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = item.label,
-                                        color = Color.White,
+                                        color = tint,
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             fontSize = 11.5.sp,
                                             lineHeight = 15.sp
                                         ),
                                         fontWeight = FontWeight.Bold,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
