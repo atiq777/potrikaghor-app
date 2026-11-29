@@ -60,12 +60,14 @@ data class AppSettings(
     val readingDensity: String = "comfortable", // comfortable | compact
     val offlineMode: String = "wifi_only", // auto | wifi_only | manual
     val notificationTopics: List<String> = listOf("breaking", "bd"),
+    val breakingAlertMinPapers: Int = 3, // 2 or 3 (default 3)
     val readArticles: List<String> = emptyList(),
     val readHistory: List<ReadHistoryItem> = emptyList(),
     val mutedKeywords: List<String> = emptyList(),
     val dataSaverMode: Boolean = false,
     val preferCleanReader: Boolean = true,
     val homeFeedMode: HomeFeedMode = HomeFeedMode.TOP_STORIES,
+    val unreadFirst: Boolean = false,
     val searchHistory: List<String> = emptyList()
 )
 
@@ -189,12 +191,14 @@ class AppStateRepository(
         val onlyShowFavorites = prefs.getBoolean("only_show_favorites", false)
         val preferCleanReader = prefs.getBoolean("prefer_clean_reader", true)
         val dataSaverMode = prefs.getBoolean("data_saver_mode", false)
+        val breakingAlertMinPapers = if (prefs.getInt("breaking_alert_min_papers", 3) <= 2) 2 else 3
         val homeFeedMode = try {
             val rawMode = prefs.getString("home_feed_mode", HomeFeedMode.TOP_STORIES.name)
             if (!rawMode.isNullOrBlank()) HomeFeedMode.valueOf(rawMode) else HomeFeedMode.TOP_STORIES
         } catch (_: Exception) {
             HomeFeedMode.TOP_STORIES
         }
+        val unreadFirst = prefs.getBoolean("home_unread_first", false)
 
         val readArticles = try {
             val raw = prefs.getString("read_articles_json", null)
@@ -250,12 +254,14 @@ class AppStateRepository(
                 readingDensity = readingDensity,
                 offlineMode = offlineMode,
                 notificationTopics = notifTopics,
+                breakingAlertMinPapers = breakingAlertMinPapers,
                 readArticles = readArticles,
                 readHistory = readHistory,
                 mutedKeywords = mutedKeywords,
                 dataSaverMode = dataSaverMode,
                 preferCleanReader = preferCleanReader,
                 homeFeedMode = homeFeedMode,
+                unreadFirst = unreadFirst,
                 searchHistory = searchHistory
             )
         }
@@ -723,6 +729,21 @@ class AppStateRepository(
         prefs.edit().putString("notif_topics_json", json.encodeToString(cur)).apply()
     }
 
+    fun setBreakingAlertMinPapers(minPapers: Int) {
+        val normalized = if (minPapers <= 2) 2 else 3
+        synchronized(stateLock) {
+            _state.value = _state.value.copy(breakingAlertMinPapers = normalized)
+        }
+        prefs.edit().putInt("breaking_alert_min_papers", normalized).apply()
+    }
+
+    fun setUnreadFirst(enabled: Boolean) {
+        synchronized(stateLock) {
+            _state.value = _state.value.copy(unreadFirst = enabled)
+        }
+        prefs.edit().putBoolean("home_unread_first", enabled).apply()
+    }
+
     fun isStoryNotified(storyKey: String): Boolean {
         val notified = try {
             val raw = prefs.getString("notified_stories_json", null)
@@ -777,6 +798,8 @@ class AppStateRepository(
                 put("density", s.readingDensity)
                 put("articleFontSize", s.articleFontSize)
                 put("articleLineHeight", s.articleLineHeight.toDouble())
+                put("breakingAlertMinPapers", s.breakingAlertMinPapers)
+                put("unreadFirst", s.unreadFirst)
             })
         }
         return json.encodeToString(root)
@@ -824,6 +847,8 @@ class AppStateRepository(
             val density = settings?.get("density")?.jsonPrimitive?.content ?: "comfortable"
             val articleFontSize = settings?.get("articleFontSize")?.jsonPrimitive?.intOrNull ?: 18
             val articleLineHeight = (settings?.get("articleLineHeight")?.jsonPrimitive?.doubleOrNull ?: 1.7).toFloat()
+            val breakingAlertMinPapers = if ((settings?.get("breakingAlertMinPapers")?.jsonPrimitive?.intOrNull ?: 3) <= 2) 2 else 3
+            val unreadFirst = settings?.get("unreadFirst")?.jsonPrimitive?.booleanOrNull ?: false
 
             synchronized(stateLock) {
                 val cur = _state.value
@@ -849,6 +874,8 @@ class AppStateRepository(
                     articleFontSize = articleFontSize,
                     articleLineHeight = articleLineHeight,
                     readingDensity = density,
+                    breakingAlertMinPapers = breakingAlertMinPapers,
+                    unreadFirst = unreadFirst,
                     readArticles = cur.readArticles,
                     readHistory = cur.readHistory,
                     searchHistory = cur.searchHistory
@@ -876,6 +903,8 @@ class AppStateRepository(
                 .putInt("article_font_size", articleFontSize)
                 .putFloat("article_line_height", articleLineHeight)
                 .putString("reading_density", density)
+                .putInt("breaking_alert_min_papers", breakingAlertMinPapers)
+                .putBoolean("home_unread_first", unreadFirst)
                 .apply()
 
             null

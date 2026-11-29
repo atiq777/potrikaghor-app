@@ -33,7 +33,7 @@ android {
         } else {
             19
         }
-        versionName = "1.7.1"
+        versionName = "1.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
@@ -52,6 +53,8 @@ import com.potrikaghor.ui.theme.FlagRed
 import com.potrikaghor.ui.theme.InkColor
 import com.potrikaghor.ui.theme.PaperColor
 import com.potrikaghor.ui.util.BengaliUtils
+import com.potrikaghor.ui.util.copyNewsLink
+import com.potrikaghor.ui.util.shareNewsStory
 import java.io.File
 import java.io.FileOutputStream
 
@@ -267,34 +270,47 @@ fun ShareCardDialog(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
                         onClick = {
-                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_SUBJECT, title)
-                                putExtra(Intent.EXTRA_TEXT, "$title\n$url\n— পত্রিকাঘর অ্যাপ থেকে")
-                            }
-                            context.startActivity(Intent.createChooser(shareIntent, "শেয়ার করুন"))
+                            copyNewsLink(context = context, title = title, url = url)
                             onDismiss()
                         },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("লিংক শেয়ার")
+                        Icon(
+                            imageVector = Icons.Outlined.ContentCopy,
+                            contentDescription = "লিংক কপি করুন",
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("লিংক কপি", maxLines = 1)
                     }
 
-                    Button(
+                    OutlinedButton(
                         onClick = {
-                            shareCardAsImage(context, paper.bn, title, url, selectedTheme)
+                            shareNewsStory(context = context, title = title, url = url)
                             onDismiss()
                         },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("কার্ড শেয়ার")
+                        Text("লিংক শেয়ার", maxLines = 1)
                     }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Button(
+                    onClick = {
+                        shareCardAsImage(context, paper.bn, title, url, selectedTheme)
+                        onDismiss()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("কার্ড শেয়ার")
                 }
             }
         }

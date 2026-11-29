@@ -39,6 +39,8 @@ object BreakingNewsNotifier {
     const val MAX_NOTIFICATIONS_PER_CHECK = 3
     const val DAILY_NOTIFICATION_CAP = 10
     const val MAX_STORY_AGE_MS: Long = 12L * 60L * 60L * 1000L
+    const val MIN_BREAKING_COVERAGE_OPTION = 2
+    const val DEFAULT_BREAKING_MIN_COVERAGE = 3
 
     private const val PREFS_LIMITS_NAME = "potrika_notif_limits"
     private const val KEY_LIMIT_DAY = "day"
@@ -46,7 +48,9 @@ object BreakingNewsNotifier {
 
     private const val MSG_QUIET_HOURS = "রাতের বিশ্রামের সময়, নোটিফিকেশন বন্ধ"
     private const val MSG_DAILY_CAP_REACHED = "আজকের সীমা পূর্ণ হয়েছে"
-    private const val MSG_NO_NEW_STORIES = "এই মুহূর্তে ৩+ পত্রিকায় প্রকাশিত নতুন কোনো ব্রেকিং নিউজ পাওয়া যায়নি।"
+    private fun noNewStoriesMessage(minPapers: Int): String {
+        return "এই মুহূর্তে ${BengaliUtils.bnDigits(minPapers)}+ পত্রিকায় প্রকাশিত নতুন কোনো ব্রেকিং নিউজ পাওয়া যায়নি।"
+    }
 
     private val limitsLock = Any()
 
@@ -64,10 +68,13 @@ object BreakingNewsNotifier {
         return hourOfDay >= 23 || hourOfDay < 6
     }
 
-    fun minCoverageForTopic(topic: String): Int {
+    fun minCoverageForTopic(
+        topic: String,
+        breakingThreshold: Int = DEFAULT_BREAKING_MIN_COVERAGE
+    ): Int {
         val normalized = topic.trim()
         return if (normalized.isEmpty() || normalized.equals("breaking", ignoreCase = true)) {
-            3
+            breakingThreshold.coerceIn(MIN_BREAKING_COVERAGE_OPTION, DEFAULT_BREAKING_MIN_COVERAGE)
         } else {
             2
         }
@@ -98,7 +105,8 @@ object BreakingNewsNotifier {
         topicCoverages: List<TopicCoverage>,
         nowMs: Long,
         alreadyNotified: (String) -> Boolean,
-        maxCount: Int
+        maxCount: Int,
+        breakingThreshold: Int = DEFAULT_BREAKING_MIN_COVERAGE
     ): List<Coverage> {
         if (maxCount <= 0) return emptyList()
         return topicCoverages
@@ -106,7 +114,7 @@ object BreakingNewsNotifier {
             .filter { tc ->
                 tc.coverage.items.isNotEmpty() &&
                     tc.coverage.headline.isNotBlank() &&
-                    tc.coverage.count >= minCoverageForTopic(tc.topic) &&
+                    tc.coverage.count >= minCoverageForTopic(tc.topic, breakingThreshold) &&
                     isFreshCoverage(tc.coverage.latest, nowMs)
             }
             .map { it.coverage }
@@ -208,7 +216,7 @@ object BreakingNewsNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val countBadge = if (coverageCount >= 3) {
+        val countBadge = if (coverageCount >= 2) {
             "ব্রেকিং নিউজ • ${BengaliUtils.bnDigits(coverageCount)}টি পত্রিকায় প্রকাশিত"
         } else {
             "ব্রেকিং নিউজ • $source"
@@ -250,6 +258,8 @@ object BreakingNewsNotifier {
         }
 
         val enabledTopics = appRepo.state.value.notificationTopics
+        val breakingThreshold = appRepo.state.value.breakingAlertMinPapers
+            .coerceIn(MIN_BREAKING_COVERAGE_OPTION, DEFAULT_BREAKING_MIN_COVERAGE)
         if (enabledTopics.isEmpty() && !forceManualTest) {
             return@withContext false to "কোনো নোটিফিকেশন ক্যাটাগরি নির্বাচন করা নেই।"
         }
@@ -344,7 +354,7 @@ object BreakingNewsNotifier {
                 .filter { it.items.isNotEmpty() }
                 .sortedWith(coveragePriorityComparator)
                 .distinctBy { it.headline }
-            val multiPaperStories = allCoverages.filter { it.count >= 3 }
+            val multiPaperStories = allCoverages.filter { it.count >= breakingThreshold }
             val candidateCoverage: Coverage? =
                 multiPaperStories.firstOrNull { !appRepo.isStoryNotified(it.headline) }
                     ?: multiPaperStories.firstOrNull()
@@ -357,7 +367,7 @@ object BreakingNewsNotifier {
                     title = mainItem.title,
                     source = mainItem.source,
                     url = mainItem.link,
-                    coverageCount = candidateCoverage.count.coerceAtLeast(3),
+                    coverageCount = candidateCoverage.count.coerceAtLeast(breakingThreshold),
                     notificationId = notificationIdForStory(candidateCoverage.headline)
                 )
                 if (sent) {
@@ -378,7 +388,7 @@ object BreakingNewsNotifier {
                     return@withContext true to "টেস্ট ব্রেকিং নিউজ নোটিফিকেশন পাঠানো হয়েছে!"
                 }
             }
-            return@withContext false to MSG_NO_NEW_STORIES
+            return@withContext false to noNewStoriesMessage(breakingThreshold)
         }
 
         val nowMs = System.currentTimeMillis()
@@ -387,7 +397,8 @@ object BreakingNewsNotifier {
             topicCoverages = topicCoverages,
             nowMs = nowMs,
             alreadyNotified = { storyKey -> appRepo.isStoryNotified(storyKey) },
-            maxCount = maxToSend
+            maxCount = maxToSend,
+            breakingThreshold = breakingThreshold
         )
 
         var sentCount = 0
@@ -426,6 +437,6 @@ object BreakingNewsNotifier {
             return@withContext true to summary
         }
 
-        false to MSG_NO_NEW_STORIES
+        false to noNewStoriesMessage(breakingThreshold)
     }
 }

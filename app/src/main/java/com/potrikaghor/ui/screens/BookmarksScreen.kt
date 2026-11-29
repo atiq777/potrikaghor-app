@@ -78,6 +78,7 @@ import com.potrikaghor.ui.theme.BrandGreen
 import com.potrikaghor.ui.theme.LiquidGlassStyle
 import com.potrikaghor.ui.theme.LocalLiquidGlass
 import com.potrikaghor.ui.util.BengaliUtils
+import com.potrikaghor.ui.util.StoryQuickActions
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -252,6 +253,12 @@ fun BookmarksScreen(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
+                                        StoryQuickActions(
+                                            title = hist.title,
+                                            url = hist.url,
+                                            iconSize = 16.dp,
+                                            touchSize = 34.dp
+                                        )
                                     }
 
                                     Spacer(modifier = Modifier.height(6.dp))
@@ -469,25 +476,39 @@ fun BookmarksScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
 
-                                        if (bookmark.offlineContent != null) {
-                                            Spacer(modifier = Modifier.height(6.dp))
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Icon(
-                                                    Icons.Filled.OfflinePin,
-                                                    contentDescription = null,
-                                                    tint = BrandGreen,
-                                                    modifier = Modifier.size(15.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text(
-                                                    text = "অফলাইনে সংরক্ষিত",
-                                                    style = MaterialTheme.typography.bodySmall.copy(
-                                                        fontSize = 11.sp,
-                                                        lineHeight = 14.sp
-                                                    ),
-                                                    color = BrandGreen
-                                                )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            if (bookmark.offlineContent != null) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Icon(
+                                                        Icons.Filled.OfflinePin,
+                                                        contentDescription = null,
+                                                        tint = BrandGreen,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text(
+                                                        text = "অফলাইনে সংরক্ষিত",
+                                                        style = MaterialTheme.typography.bodySmall.copy(
+                                                            fontSize = 11.sp,
+                                                            lineHeight = 14.sp
+                                                        ),
+                                                        color = BrandGreen
+                                                    )
+                                                }
+                                            } else {
+                                                Spacer(modifier = Modifier.width(1.dp))
                                             }
+                                            StoryQuickActions(
+                                                title = bookmark.title,
+                                                url = bookmark.url,
+                                                iconSize = 16.dp,
+                                                touchSize = 34.dp
+                                            )
                                         }
                                     }
                                 }

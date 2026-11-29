@@ -88,6 +88,7 @@ import com.potrikaghor.ui.components.subtleClickable
 import com.potrikaghor.ui.theme.LiquidGlassStyle
 import com.potrikaghor.ui.theme.LocalLiquidGlass
 import com.potrikaghor.ui.util.BengaliUtils
+import com.potrikaghor.ui.util.StoryQuickActions
 import kotlinx.coroutines.launch
 
 enum class CoverageBodyState {
@@ -751,15 +752,27 @@ fun CoverageDetailCard(
                     )
                 }
 
-                if (coverage.latest != null) {
-                    Text(
-                        text = BengaliUtils.bnAgo(coverage.latest!!),
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 11.sp,
-                            lineHeight = 14.sp
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (coverage.latest != null) {
+                        Text(
+                            text = BengaliUtils.bnAgo(coverage.latest!!),
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
+                    val leadItem = coverage.items.firstOrNull()
+                    if (leadItem != null) {
+                        StoryQuickActions(
+                            title = leadItem.title,
+                            url = leadItem.link,
+                            iconSize = 16.dp,
+                            touchSize = 32.dp
+                        )
+                    }
                 }
             }
 

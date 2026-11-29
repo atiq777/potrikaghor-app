@@ -48,8 +48,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.MarkEmailUnread
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
@@ -127,6 +129,7 @@ import com.potrikaghor.ui.theme.FlagRed
 import com.potrikaghor.ui.theme.LiquidGlassStyle
 import com.potrikaghor.ui.theme.LocalLiquidGlass
 import com.potrikaghor.ui.util.BengaliUtils
+import com.potrikaghor.ui.util.StoryQuickActions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -261,6 +264,23 @@ internal fun buildStableFeedStoryKeys(
         } else {
             "${prefix}_${baseId}#dup$nextCount"
         }
+    }
+}
+
+internal fun applyUnreadFirstOrder(
+    stories: List<Coverage>,
+    unreadFirst: Boolean,
+    isRead: (NewsItem) -> Boolean
+): List<Coverage> {
+    if (!unreadFirst || stories.size <= 1) return stories
+    val (readStories, unreadStories) = stories.partition { cov ->
+        val primary = cov.items.firstOrNull()
+        primary != null && isRead(primary)
+    }
+    return if (readStories.isEmpty() || unreadStories.isEmpty()) {
+        stories
+    } else {
+        unreadStories + readStories
     }
 }
 
@@ -786,14 +806,24 @@ fun PersonalHomeScreen(
                         val rawStories = remember(coverageList, newsItems) {
                             if (coverageList.isNotEmpty()) coverageList else newsItems.map { Coverage(listOf(it)) }
                         }
-                        val rankedStories = remember(rawStories, appState.mutedKeywords) {
-                            if (appState.mutedKeywords.isEmpty()) {
+                        val rankedStories = remember(
+                            rawStories,
+                            appState.mutedKeywords,
+                            appState.unreadFirst,
+                            appState.readArticles
+                        ) {
+                            val unmuted = if (appState.mutedKeywords.isEmpty()) {
                                 rawStories
                             } else {
                                 rawStories.filter { cov ->
                                     cov.items.none { appRepo.isMuted(it.title, it.snippet) }
                                 }
                             }
+                            applyUnreadFirstOrder(
+                                stories = unmuted,
+                                unreadFirst = appState.unreadFirst,
+                                isRead = { item -> appRepo.isArticleRead(item.link, item.title) }
+                            )
                         }
                         val leadStory = remember(rankedStories) { rankedStories.firstOrNull() }
                         val briefingStories = remember(rankedStories) { rankedStories.drop(1).take(5) }
@@ -1522,21 +1552,21 @@ fun PersonalHomeScreen(
                     }
                 }
 
-                // Feed Mode Toggle Chips: প্রধান সংবাদ (Top Stories) | সর্বশেষ সংবাদ (Latest News)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                // Feed Mode Toggle Chips: প্রধান সংবাদ | সর্বশেষ সংবাদ + Read Status Filter: সব খবর / অপঠিত আগে
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val feedModes = remember {
-                        listOf(
-                            HomeFeedMode.TOP_STORIES to "প্রধান সংবাদ",
-                            HomeFeedMode.LATEST_NEWS to "সর্বশেষ সংবাদ"
-                        )
-                    }
-                    feedModes.forEach { (mode, modeLabel) ->
+                    val feedModes = listOf(
+                        HomeFeedMode.TOP_STORIES to "প্রধান সংবাদ",
+                        HomeFeedMode.LATEST_NEWS to "সর্বশেষ সংবাদ"
+                    )
+                    items(
+                        items = feedModes,
+                        key = { it.first.name }
+                    ) { (mode, modeLabel) ->
                         val isModeSelected = currentFeedMode == mode
                         val modeTestTag = if (mode == HomeFeedMode.TOP_STORIES) {
                             "mode_chip_top_stories"
@@ -1568,6 +1598,29 @@ fun PersonalHomeScreen(
                                 Icons.Filled.Bolt
                             } else {
                                 Icons.Filled.Schedule
+                            },
+                            selectedContainerColor = glassStyle.activePillContainer,
+                            selectedContentColor = glassStyle.activePillContent,
+                            unselectedContainerColor = glassStyle.headerChipContainer,
+                            unselectedContentColor = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    item(key = "unread_first_filter") {
+                        val unreadFirst = appState.unreadFirst
+                        HomeLiquidGlassChip(
+                            label = if (unreadFirst) "অপঠিত আগে" else "সব খবর",
+                            selected = unreadFirst,
+                            onClick = { appRepo.setUnreadFirst(!unreadFirst) },
+                            shape = CircleShape,
+                            fontSize = 12.sp,
+                            reducedMotion = reducedMotion,
+                            glassStyle = glassStyle,
+                            modifier = Modifier.testTag("filter_chip_unread_first"),
+                            leadingIcon = if (unreadFirst) {
+                                Icons.Filled.MarkEmailUnread
+                            } else {
+                                Icons.Filled.FilterList
                             },
                             selectedContainerColor = glassStyle.activePillContainer,
                             selectedContentColor = glassStyle.activePillContent,
@@ -1895,48 +1948,62 @@ fun LeadStoryCard(
                 overflow = TextOverflow.Ellipsis
             )
 
-            if (multiCoverage) {
-                val expandInteraction = remember { MutableInteractionSource() }
-                Spacer(modifier = Modifier.height(8.dp))
-                Box(
-                    modifier = Modifier
-                        .pressScaleEffect(expandInteraction, pressedScale = 0.96f)
-                        .liquidGlassCard(
-                            shape = CircleShape,
-                            style = glassStyle,
-                            containerColor = glassStyle.activePillContainer,
-                            borderWidth = 0.8.dp,
-                            specularStrength = 0.85f
-                        )
-                        .clickable(
-                            interactionSource = expandInteraction,
-                            indication = LocalIndication.current
-                        ) { expanded = !expanded }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.5.dp),
-                        verticalAlignment = Alignment.CenterVertically
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (multiCoverage) {
+                    val expandInteraction = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .pressScaleEffect(expandInteraction, pressedScale = 0.96f)
+                            .liquidGlassCard(
+                                shape = CircleShape,
+                                style = glassStyle,
+                                containerColor = glassStyle.activePillContainer,
+                                borderWidth = 0.8.dp,
+                                specularStrength = 0.85f
+                            )
+                            .clickable(
+                                interactionSource = expandInteraction,
+                                indication = LocalIndication.current
+                            ) { expanded = !expanded }
                     ) {
-                        Text(
-                            text = "এই খবরটি ${BengaliUtils.bnDigits(coverage.count)}টি পত্রিকায়",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.5.sp,
-                                lineHeight = 14.sp
-                            ),
-                            color = glassStyle.activePillContent,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Icon(
-                            imageVector = Icons.Default.ExpandMore,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(14.dp)
-                                .graphicsLayer { rotationZ = arrowRotation },
-                            tint = glassStyle.activePillContent
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "এই খবরটি ${BengaliUtils.bnDigits(coverage.count)}টি পত্রিকায়",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 14.sp
+                                ),
+                                color = glassStyle.activePillContent,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Icon(
+                                imageVector = Icons.Default.ExpandMore,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .graphicsLayer { rotationZ = arrowRotation },
+                                tint = glassStyle.activePillContent
+                            )
+                        }
                     }
                 }
+                Spacer(modifier = Modifier.weight(1f))
+                StoryQuickActions(
+                    title = mainItem.title,
+                    url = mainItem.link,
+                    iconSize = 17.dp,
+                    touchSize = 36.dp,
+                    copyTag = "lead_story_copy_link",
+                    shareTag = "lead_story_share"
+                )
             }
 
             AnimatedVisibility(
@@ -2174,49 +2241,61 @@ fun SmartStoryCard(
                 )
             }
 
-            // Multi-source coverage control below the main content row
-            if (multiCoverage) {
-                val expandInteraction = remember { MutableInteractionSource() }
-                Spacer(modifier = Modifier.height(6.dp))
-                Box(
-                    modifier = Modifier
-                        .pressScaleEffect(expandInteraction, pressedScale = 0.96f)
-                        .liquidGlassCard(
-                            shape = CircleShape,
-                            style = glassStyle,
-                            containerColor = glassStyle.activePillContainer,
-                            borderWidth = 0.8.dp,
-                            specularStrength = 0.85f
-                        )
-                        .clickable(
-                            interactionSource = expandInteraction,
-                            indication = LocalIndication.current
-                        ) { expanded = !expanded }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.5.dp),
-                        verticalAlignment = Alignment.CenterVertically
+            // Multi-source coverage control + lightweight Share & Copy Link actions
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (multiCoverage) {
+                    val expandInteraction = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .pressScaleEffect(expandInteraction, pressedScale = 0.96f)
+                            .liquidGlassCard(
+                                shape = CircleShape,
+                                style = glassStyle,
+                                containerColor = glassStyle.activePillContainer,
+                                borderWidth = 0.8.dp,
+                                specularStrength = 0.85f
+                            )
+                            .clickable(
+                                interactionSource = expandInteraction,
+                                indication = LocalIndication.current
+                            ) { expanded = !expanded }
                     ) {
-                        Text(
-                            text = "এই খবরটি ${BengaliUtils.bnDigits(coverage.count)}টি পত্রিকায়",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.5.sp,
-                                lineHeight = 14.sp
-                            ),
-                            color = glassStyle.activePillContent,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Icon(
-                            imageVector = Icons.Default.ExpandMore,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(14.dp)
-                                .graphicsLayer { rotationZ = arrowRotation },
-                            tint = glassStyle.activePillContent
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "এই খবরটি ${BengaliUtils.bnDigits(coverage.count)}টি পত্রিকায়",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 14.sp
+                                ),
+                                color = glassStyle.activePillContent,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Icon(
+                                imageVector = Icons.Default.ExpandMore,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .graphicsLayer { rotationZ = arrowRotation },
+                                tint = glassStyle.activePillContent
+                            )
+                        }
                     }
                 }
+                Spacer(modifier = Modifier.weight(1f))
+                StoryQuickActions(
+                    title = mainItem.title,
+                    url = mainItem.link,
+                    iconSize = 16.dp,
+                    touchSize = 34.dp
+                )
             }
 
             // Smoothly animated expand/collapse of sibling newspapers' versions

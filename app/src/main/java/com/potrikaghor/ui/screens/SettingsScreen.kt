@@ -385,7 +385,7 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "ব্রেকিং নিউজ অ্যালার্ট (৩+ পত্রিকায় প্রকাশিত)",
+                                text = "ব্রেকিং নিউজ অ্যালার্ট (${BengaliUtils.bnDigits(appState.breakingAlertMinPapers)}+ পত্রিকায় প্রকাশিত)",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
@@ -435,6 +435,32 @@ fun SettingsScreen(
                             )
                         }
                     }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Text(
+                            text = "অ্যালার্ট সীমা (ন্যূনতম পত্রিকা)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        SettingsGlassSegmentedRow(
+                            options = remember {
+                                listOf(
+                                    "2" to "২+ পত্রিকা (দ্রুত)",
+                                    "3" to "৩+ পত্রিকা (ডিফল্ট)"
+                                )
+                            },
+                            selectedKey = appState.breakingAlertMinPapers.toString(),
+                            reducedMotion = reducedMotion,
+                            glassStyle = glassStyle,
+                            fontSize = 12.5.sp,
+                            testTagPrefix = "breaking_threshold",
+                            onSelect = { selected ->
+                                appRepo.setBreakingAlertMinPapers(selected.toIntOrNull() ?: 3)
+                            }
+                        )
 
                         Spacer(modifier = Modifier.height(10.dp))
 
@@ -1109,6 +1135,7 @@ private fun SettingsGlassSegmentedRow(
     reducedMotion: Boolean,
     glassStyle: LiquidGlassStyle,
     fontSize: TextUnit = 13.sp,
+    testTagPrefix: String? = null,
     onSelect: (String) -> Unit
 ) {
     Row(
@@ -1153,6 +1180,9 @@ private fun SettingsGlassSegmentedRow(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 38.dp)
+                    .then(
+                        if (testTagPrefix != null) Modifier.testTag("${testTagPrefix}_$key") else Modifier
+                    )
                     .semantics { this.selected = isSelected }
                     .pressScaleEffect(tabInteraction, pressedScale = 0.97f)
                     .then(
