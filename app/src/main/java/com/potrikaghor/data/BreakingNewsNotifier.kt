@@ -293,25 +293,46 @@ object BreakingNewsNotifier {
 
         val topicCoverages: List<TopicCoverage> = try {
             coroutineScope {
-                topicsToFetch.map { spec ->
-                    async {
-                        val items: List<NewsItem> = try {
-                            if (spec.isIntl) {
-                                newsRepo.fetchNews(intl = true, section = spec.query)
-                            } else {
-                                newsRepo.fetchNews(query = spec.query)
-                            }
-                        } catch (_: Exception) {
-                            emptyList()
-                        }
-                        val coverages = if (items.isNotEmpty()) {
-                            newsRepo.buildCoverage(items)
+                val primaryDomesticTopic = topicsToFetch.firstOrNull { !it.isIntl && it.topic == "breaking" }
+                    ?: topicsToFetch.firstOrNull { !it.isIntl }
+                val primaryIntlTopic = topicsToFetch.firstOrNull { it.isIntl }
+                val primaryTopics = listOfNotNull(primaryDomesticTopic, primaryIntlTopic)
+                val secondaryTopics = topicsToFetch.filterNot { it in primaryTopics }
+
+                suspend fun fetchTopicCoverage(spec: TopicFetchSpec, force: Boolean): List<TopicCoverage> {
+                    val items: List<NewsItem> = try {
+                        if (spec.isIntl) {
+                            newsRepo.fetchNews(intl = true, section = spec.query, forceRefresh = force)
                         } else {
-                            emptyList()
+                            newsRepo.fetchNews(query = spec.query, forceRefresh = force)
                         }
-                        coverages.map { TopicCoverage(topic = spec.topic, coverage = it) }
+                    } catch (_: Exception) {
+                        emptyList()
                     }
+                    val coverages = if (items.isNotEmpty()) {
+                        newsRepo.buildCoverage(items)
+                    } else {
+                        emptyList()
+                    }
+                    return coverages.map { TopicCoverage(topic = spec.topic, coverage = it) }
+                }
+
+                // Refresh primary breaking/top (domestic & intl) with forceRefresh = true first
+                // so breaking alerts never wait on stale direct-feed cache, while secondary domestic
+                // topics reuse that newly refreshed direct RSS batch without multiplying publisher hits.
+                val primaryResults = primaryTopics.map { spec ->
+                    async { fetchTopicCoverage(spec, force = true) }
                 }.awaitAll().flatten()
+
+                val secondaryResults = if (secondaryTopics.isNotEmpty()) {
+                    secondaryTopics.map { spec ->
+                        async { fetchTopicCoverage(spec, force = false) }
+                    }.awaitAll().flatten()
+                } else {
+                    emptyList()
+                }
+
+                primaryResults + secondaryResults
             }
         } catch (_: Exception) {
             emptyList()

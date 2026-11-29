@@ -53,7 +53,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -316,6 +320,40 @@ fun CoverageScreen(
             CoverageEnterAction.INITIAL_LOAD -> {
                 performLoad(forceRefresh = false)
             }
+        }
+    }
+
+    // Silently refresh stale coverage when returning to the app from background (ON_RESUME)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var wasAppStopped by remember { mutableStateOf(false) }
+    val checkStaleOnResume by rememberUpdatedState {
+        if (stateHolder.returningFromReader) return@rememberUpdatedState
+        val cached = newsRepo.getCachedCoverageResult(isIntl, selectedTopic)
+        val isFresh = newsRepo.isCoverageCacheFresh(isIntl, selectedTopic)
+        if (cached != null && cached.coverageList.isNotEmpty() && !isFresh &&
+            !uiState.isLoading && !uiState.isRefreshing
+        ) {
+            scope.launch {
+                performLoad(forceRefresh = true)
+            }
+        }
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> wasAppStopped = true
+                Lifecycle.Event.ON_RESUME -> {
+                    if (wasAppStopped) {
+                        wasAppStopped = false
+                        checkStaleOnResume()
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 

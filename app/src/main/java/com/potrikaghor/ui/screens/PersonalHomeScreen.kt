@@ -76,7 +76,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -370,8 +374,9 @@ fun PersonalHomeScreen(
         val targetFavs = appRepo.state.value.favs.toSet()
         val isCategorySwitch = loadedCategoryKey != cacheKey
 
-        // Prevent duplicate manual refresh while already loading the same category
-        if (force && !isCategorySwitch && (isLoading || isBackgroundRefreshing) && loadJob?.isActive == true) {
+        // Prevent duplicate manual refresh while already performing an initial load or manual refresh;
+        // never drop a manual refresh when only a silent non-forced background refresh is running.
+        if (force && !isCategorySwitch && (isLoading || isManualRefreshing) && loadJob?.isActive == true) {
             return
         }
 
@@ -575,6 +580,46 @@ fun PersonalHomeScreen(
         }
     }
 
+    // Silently refresh stale home feed when returning to the app from background (ON_RESUME)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var wasAppStopped by remember { mutableStateOf(false) }
+    val checkStaleOnResume by rememberUpdatedState {
+        if (stateHolder.returningFromReader) return@rememberUpdatedState
+        val cached = newsRepo.getCachedHomeFeedResult(
+            categoryKey = effectiveCatKey,
+            feedMode = currentFeedMode,
+            favoriteUrls = favoriteUrls
+        )
+        val isFresh = newsRepo.isHomeFeedCacheFresh(
+            categoryKey = effectiveCatKey,
+            feedMode = currentFeedMode,
+            favoriteUrls = favoriteUrls
+        )
+        if (cached != null && cached.newsItems.isNotEmpty() && !isFresh &&
+            !isLoading && !isManualRefreshing && !isBackgroundRefreshing
+        ) {
+            loadData(force = false, backgroundRefresh = true)
+        }
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> wasAppStopped = true
+                Lifecycle.Event.ON_RESUME -> {
+                    if (wasAppStopped) {
+                        wasAppStopped = false
+                        checkStaleOnResume()
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     val navigateToReaderWithSave: (Paper, String, String) -> Unit = { paper, url, title ->
         stateHolder.selectedCategoryIndex = selectedCategoryIndex
         stateHolder.selectedLocalRegionId = selectedLocalRegionId
@@ -611,8 +656,8 @@ fun PersonalHomeScreen(
         label = "homeHeaderAlpha"
     )
 
-    // Natural refresh icon rotation while loading or refreshing in background
-    val refreshRotation = if ((isLoading || isBackgroundRefreshing) && !reducedMotion) {
+    // Natural refresh icon rotation while loading or refreshing
+    val refreshRotation = if ((isLoading || isBackgroundRefreshing || isManualRefreshing) && !reducedMotion) {
         val infiniteTransition = rememberInfiniteTransition(label = "homeRefreshSpin")
         val angle by infiniteTransition.animateFloat(
             initialValue = 0f,
@@ -1365,8 +1410,8 @@ fun PersonalHomeScreen(
                             }
                         }
                         IconButton(
-                            onClick = { if (!isLoading) loadData(true) },
-                            enabled = !isLoading,
+                            onClick = { if (!isLoading && !isManualRefreshing) loadData(true) },
+                            enabled = !isLoading && !isManualRefreshing,
                             interactionSource = refreshBtnInteraction,
                             modifier = Modifier
                                 .testTag("home_refresh_button")

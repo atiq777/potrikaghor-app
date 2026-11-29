@@ -652,7 +652,7 @@ class NewsRepository {
     private val _initialHomeLoadCompleted = MutableStateFlow(false)
     val initialHomeLoadCompleted: StateFlow<Boolean> = _initialHomeLoadCompleted.asStateFlow()
 
-    // In-memory cache for direct publisher RSS feeds (TTL: 3 minutes)
+    // In-memory cache for direct publisher RSS feeds (TTL: 1 minute)
     @Volatile
     private var cachedDirectDomesticItems: List<NewsItem> = emptyList()
     @Volatile
@@ -663,7 +663,13 @@ class NewsRepository {
     @Volatile
     private var cachedDirectIntlTimestamp: Long = 0L
 
-    private val directFeedCacheTtlMs = 3 * 60 * 1000L
+    private val directFeedCacheTtlMs = 60_000L
+    private data class DirectFeedHttpCacheEntry(
+        val etag: String?,
+        val lastModified: String?,
+        val items: List<NewsItem>
+    )
+    private val directFeedHttpCache = ConcurrentHashMap<String, DirectFeedHttpCacheEntry>()
     private val categoryFeedMemoryCache = ConcurrentHashMap<String, List<NewsItem>>()
 
     // Processed Coverage Memory Cache & Persistent State Holder (survives Reader & Tab navigation)
@@ -1655,14 +1661,34 @@ class NewsRepository {
     }
 
     private fun fetchSingleDirectFeed(spec: DirectRssFeedSpec): List<NewsItem> {
-        val req = Request.Builder()
+        val cachedEntry = directFeedHttpCache[spec.feedUrl]
+        val reqBuilder = Request.Builder()
             .url(spec.feedUrl)
             .header("User-Agent", BROWSER_USER_AGENT)
             .header("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml, */*")
-            .build()
+
+        if (cachedEntry != null && cachedEntry.items.isNotEmpty()) {
+            cachedEntry.etag?.takeIf { it.isNotBlank() }?.let { reqBuilder.header("If-None-Match", it) }
+            cachedEntry.lastModified?.takeIf { it.isNotBlank() }?.let { reqBuilder.header("If-Modified-Since", it) }
+        }
+        val req = reqBuilder.build()
 
         return try {
             executeCancellableCall(fastFeedClient.newCall(req)) { res ->
+                if (res.code == 304 && cachedEntry != null && cachedEntry.items.isNotEmpty()) {
+                    val refreshedEtag = res.header("ETag")?.trim()?.takeIf { it.isNotEmpty() } ?: cachedEntry.etag
+                    val refreshedLastMod = res.header("Last-Modified")?.trim()?.takeIf { it.isNotEmpty() } ?: cachedEntry.lastModified
+                    if (refreshedEtag != cachedEntry.etag || refreshedLastMod != cachedEntry.lastModified) {
+                        directFeedHttpCache[spec.feedUrl] = cachedEntry.copy(
+                            etag = refreshedEtag,
+                            lastModified = refreshedLastMod
+                        )
+                    }
+                    logDiag(
+                        "DIRECT_FEED_304 | source=\"${spec.sourceBn}\" | reusedItems=${cachedEntry.items.size}"
+                    )
+                    return@executeCancellableCall cachedEntry.items
+                }
                 if (!res.isSuccessful) {
                     logDiag("DIRECT_FEED_FAIL | source=\"${spec.sourceBn}\" | url=\"${spec.feedUrl}\" | HTTP ${res.code}")
                     return@executeCancellableCall emptyList()
@@ -1682,6 +1708,17 @@ class NewsRepository {
                     defaultSourceUrl = spec.baseUrl,
                     defaultCategoryId = spec.defaultCategory
                 )
+                if (parsed.isNotEmpty()) {
+                    val etag = res.header("ETag")?.trim()?.takeIf { it.isNotEmpty() }
+                    val lastModified = res.header("Last-Modified")?.trim()?.takeIf { it.isNotEmpty() }
+                    if (etag != null || lastModified != null) {
+                        directFeedHttpCache[spec.feedUrl] = DirectFeedHttpCacheEntry(
+                            etag = etag,
+                            lastModified = lastModified,
+                            items = parsed
+                        )
+                    }
+                }
                 val withImgCount = parsed.count { !it.imageUrl.isNullOrBlank() }
                 logDiag(
                     "DIRECT_FEED_OK | source=\"${spec.sourceBn}\" | totalItems=${parsed.size} | " +
@@ -3264,8 +3301,16 @@ class NewsRepository {
             }
         }
 
+        val requestMapKey = if (forceRefresh) "$key|force" else key
         val shared: SharedInFlightRequest<CachedCoverageResult> = synchronized(inFlightLock) {
-            val existing = inFlightCoverageRequests[key]
+            if (!forceRefresh) {
+                val cached = getCachedCoverageResult(intl, q)
+                if (cached != null && !cached.isExpired(nowMs, ttlMs)) {
+                    coverageStateHolder.recordSuccessfulResult(cached)
+                    return@withContext cached
+                }
+            }
+            val existing = inFlightCoverageRequests[requestMapKey]
             if (existing != null && existing.deferred.isActive) {
                 existing.activeWaiters++
                 existing
@@ -3277,19 +3322,20 @@ class NewsRepository {
                             intl = intl,
                             filterQuery = q,
                             cacheKey = key,
+                            forceRefresh = forceRefresh,
                             nowMs = nowMs,
                             topicFetcher = topicFetcher
                         )
                     } finally {
                         synchronized(inFlightLock) {
-                            if (inFlightCoverageRequests[key] === created) {
-                                inFlightCoverageRequests.remove(key)
+                            if (inFlightCoverageRequests[requestMapKey] === created) {
+                                inFlightCoverageRequests.remove(requestMapKey)
                             }
                         }
                     }
                 }
                 created = SharedInFlightRequest(deferred = deferred, activeWaiters = 1)
-                inFlightCoverageRequests[key] = created
+                inFlightCoverageRequests[requestMapKey] = created
                 created
             }
         }
@@ -3303,8 +3349,8 @@ class NewsRepository {
             val shouldCancelUnderlying = synchronized(inFlightLock) {
                 shared.activeWaiters--
                 if (shared.activeWaiters <= 0) {
-                    if (inFlightCoverageRequests[key] === shared) {
-                        inFlightCoverageRequests.remove(key)
+                    if (inFlightCoverageRequests[requestMapKey] === shared) {
+                        inFlightCoverageRequests.remove(requestMapKey)
                     }
                     true
                 } else {
@@ -3330,10 +3376,23 @@ class NewsRepository {
         intl: Boolean,
         filterQuery: String,
         cacheKey: String,
+        forceRefresh: Boolean = false,
         nowMs: Long,
         topicFetcher: (suspend (String, Boolean) -> List<NewsItem>)?
     ): CachedCoverageResult = coroutineScope {
         coverageFetchExecutionCounter.incrementAndGet()
+
+        // When forceRefresh is requested for live network fetches, refresh the direct RSS batch once
+        // before fanning out across topics so Coverage gets fresh direct feeds without multiplying requests 8x.
+        if (forceRefresh && topicFetcher == null) {
+            try {
+                fetchDirectPublisherFeeds(isIntl = intl, forceRefresh = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Continue with per-topic Google News RSS and any cached/fallback items
+            }
+        }
 
         val topics = if (filterQuery.isNotEmpty()) {
             listOf(filterQuery)
