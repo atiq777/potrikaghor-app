@@ -1,5 +1,6 @@
 package com.potrikaghor.ui.components
 
+import android.os.Build
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -25,6 +26,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.Indication
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -73,6 +75,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -96,12 +99,17 @@ import com.potrikaghor.data.NewsRepository
 import com.potrikaghor.model.NewsItem
 import com.potrikaghor.model.Paper
 import com.potrikaghor.ui.theme.FlagRed
+import com.potrikaghor.ui.theme.GlassDefaults
 import com.potrikaghor.ui.theme.LocalLiquidGlass
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import com.potrikaghor.ui.util.BengaliUtils
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -710,7 +718,8 @@ fun NavCapsule(
     selectedIndex: Int,
     onSelectIndex: (Int) -> Unit,
     items: List<NavItemSpec>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hazeState: HazeState? = null
 ) {
     val glassStyle = LocalLiquidGlass.current
     val colorScheme = MaterialTheme.colorScheme
@@ -729,31 +738,14 @@ fun NavCapsule(
     val selectedRimTop = glassStyle.rimTopStart
     val selectedRimMid = glassStyle.rimMid
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 6.dp)
-    ) {
-        LiquidGlassSurface(
+    val capsuleContent: @Composable () -> Unit = {
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag("nav_capsule"),
-            shape = capsuleShape,
-            style = glassStyle,
-            containerColor = glassStyle.navCapsuleContainer,
-            borderWidth = 1.dp,
-            shadowElevation = 8.dp,
-            enableBlur = true,
-            blurRadius = 12.dp
+                .padding(horizontal = 5.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 5.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
                 items.forEachIndexed { index, item ->
                     val isSelected = index == selectedIndex
                     val interactionSource = remember { MutableInteractionSource() }
@@ -956,6 +948,76 @@ fun NavCapsule(
                         }
                     }
                 }
+            }
+        }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+    ) {
+        if (hazeState == null) {
+            LiquidGlassSurface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("nav_capsule"),
+                shape = capsuleShape,
+                style = glassStyle,
+                containerColor = glassStyle.navCapsuleContainer,
+                borderWidth = 1.dp,
+                shadowElevation = 8.dp,
+                enableBlur = true,
+                blurRadius = 12.dp
+            ) {
+                capsuleContent()
+            }
+        } else {
+            val isDark = colorScheme.background.luminance() < 0.5f
+            val useRealBlur = GlassDefaults.enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val surfaceColor = colorScheme.surface
+            val tintAlpha = if (isDark) GlassDefaults.tintAlphaDark else GlassDefaults.tintAlphaLight
+            val borderColor = if (isDark) {
+                colorScheme.outline.copy(alpha = GlassDefaults.borderAlphaDark)
+            } else {
+                Color.White.copy(alpha = GlassDefaults.borderAlpha)
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("nav_capsule")
+                    .shadow(
+                        elevation = 8.dp,
+                        shape = capsuleShape,
+                        ambientColor = glassStyle.shadowTint,
+                        spotColor = glassStyle.shadowTint
+                    )
+                    .clip(capsuleShape)
+                    .then(
+                        if (useRealBlur) {
+                            Modifier.hazeEffect(
+                                state = hazeState,
+                                style = HazeStyle(
+                                    backgroundColor = surfaceColor,
+                                    blurRadius = GlassDefaults.blurRadius,
+                                    tint = HazeTint(surfaceColor.copy(alpha = tintAlpha))
+                                )
+                            )
+                        } else {
+                            Modifier.background(
+                                color = surfaceColor.copy(alpha = GlassDefaults.fallbackTintAlpha),
+                                shape = capsuleShape
+                            )
+                        }
+                    )
+                    .border(
+                        width = GlassDefaults.borderWidth,
+                        color = borderColor,
+                        shape = capsuleShape
+                    )
+            ) {
+                capsuleContent()
             }
         }
     }

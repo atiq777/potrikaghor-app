@@ -2,6 +2,7 @@ package com.potrikaghor
 
 import android.content.Intent
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -59,7 +60,10 @@ import com.potrikaghor.ui.screens.PersonalHomeScreen
 import com.potrikaghor.ui.screens.ReaderScreen
 import com.potrikaghor.ui.screens.SearchScreen
 import com.potrikaghor.ui.screens.SettingsScreen
+import com.potrikaghor.ui.theme.GlassDefaults
 import com.potrikaghor.ui.theme.PotrikaghorTheme
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -275,22 +279,28 @@ fun PotrikaghorApp(
                 )
             }
             is Screen.Main -> {
+                val blurEnabled = GlassDefaults.enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                val hazeState = rememberHazeState(blurEnabled = blurEnabled)
                 Scaffold(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .liquidGlassAmbientBackdrop(baseColor = MaterialTheme.colorScheme.background),
+                    modifier = Modifier.fillMaxSize(),
                     containerColor = ComposeColor.Transparent,
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     bottomBar = {
                         NavCapsule(
                             selectedIndex = selectedTab,
                             onSelectIndex = { selectedTab = it },
-                            items = navItems
+                            items = navItems,
+                            hazeState = hazeState
                         )
                     }
                 ) { paddingValues ->
                     val bottomBarHeight = paddingValues.calculateBottomPadding()
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .hazeSource(state = hazeState)
+                            .liquidGlassAmbientBackdrop(baseColor = MaterialTheme.colorScheme.background)
+                    ) {
                         androidx.compose.animation.AnimatedContent(
                             targetState = selectedTab,
                             transitionSpec = {
