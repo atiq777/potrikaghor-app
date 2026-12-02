@@ -60,10 +60,10 @@ import com.potrikaghor.ui.screens.PersonalHomeScreen
 import com.potrikaghor.ui.screens.ReaderScreen
 import com.potrikaghor.ui.screens.SearchScreen
 import com.potrikaghor.ui.screens.SettingsScreen
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.potrikaghor.ui.theme.GlassDefaults
 import com.potrikaghor.ui.theme.PotrikaghorTheme
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -279,8 +279,8 @@ fun PotrikaghorApp(
                 )
             }
             is Screen.Main -> {
-                val blurEnabled = GlassDefaults.enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                val hazeState = rememberHazeState(blurEnabled = blurEnabled)
+                val useBackdropSource = GlassDefaults.enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                val navBackdrop = rememberLayerBackdrop()
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     containerColor = ComposeColor.Transparent,
@@ -290,7 +290,7 @@ fun PotrikaghorApp(
                             selectedIndex = selectedTab,
                             onSelectIndex = { selectedTab = it },
                             items = navItems,
-                            hazeState = hazeState
+                            backdrop = navBackdrop
                         )
                     }
                 ) { paddingValues ->
@@ -298,7 +298,13 @@ fun PotrikaghorApp(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .hazeSource(state = hazeState)
+                            .then(
+                                if (useBackdropSource) {
+                                    Modifier.layerBackdrop(navBackdrop)
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .liquidGlassAmbientBackdrop(baseColor = MaterialTheme.colorScheme.background)
                     ) {
                         androidx.compose.animation.AnimatedContent(

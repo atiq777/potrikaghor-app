@@ -96,6 +96,6 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.play.services.ads)
-    implementation(libs.haze)
+    implementation(libs.kyant.backdrop)
     testImplementation(libs.junit)
 }

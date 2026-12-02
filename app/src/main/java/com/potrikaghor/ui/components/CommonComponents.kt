@@ -105,11 +105,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
 import com.potrikaghor.ui.util.BengaliUtils
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -719,7 +720,7 @@ fun NavCapsule(
     onSelectIndex: (Int) -> Unit,
     items: List<NavItemSpec>,
     modifier: Modifier = Modifier,
-    hazeState: HazeState? = null
+    backdrop: Backdrop? = null
 ) {
     val glassStyle = LocalLiquidGlass.current
     val colorScheme = MaterialTheme.colorScheme
@@ -799,14 +800,29 @@ fun NavCapsule(
                         label = "navIconScale"
                     )
 
-                    val pillBorderStroke = if (pillBorderAlpha > 0.02f) {
-                        BorderStroke(
+                    val useSelectedGlassBubble = backdrop != null && isSelected
+                    val pillBorderStroke = when {
+                        useSelectedGlassBubble -> BorderStroke(
+                            width = GlassDefaults.selectedBubbleBorderWidth,
+                            color = Color.White.copy(alpha = GlassDefaults.selectedBubbleBorderAlpha)
+                        )
+                        backdrop == null && pillBorderAlpha > 0.02f -> BorderStroke(
                             width = 0.85.dp,
                             brush = Brush.linearGradient(
                                 colors = listOf(
                                     selectedRimTop.copy(alpha = selectedRimTop.alpha * pillBorderAlpha),
                                     selectedRimMid.copy(alpha = selectedRimMid.alpha * pillBorderAlpha)
                                 )
+                            )
+                        )
+                        else -> null
+                    }
+                    val bubbleShadowColor = Color.Black.copy(alpha = GlassDefaults.selectedBubbleShadowAlpha)
+                    val bubbleFillBrush = if (useSelectedGlassBubble) {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = GlassDefaults.selectedBubbleTopAlpha),
+                                Color.White.copy(alpha = GlassDefaults.selectedBubbleBottomAlpha)
                             )
                         )
                     } else {
@@ -816,6 +832,18 @@ fun NavCapsule(
                     Surface(
                         modifier = Modifier
                             .then(if (isSelected) Modifier.weight(1f, fill = false) else Modifier)
+                            .then(
+                                if (useSelectedGlassBubble) {
+                                    Modifier.shadow(
+                                        elevation = GlassDefaults.selectedBubbleShadowElevation,
+                                        shape = pillShape,
+                                        ambientColor = bubbleShadowColor,
+                                        spotColor = bubbleShadowColor
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .testTag("nav_tab_$index")
                             .semantics { selected = isSelected }
                             .pressScaleEffect(interactionSource = interactionSource, pressedScale = 0.94f)
@@ -826,14 +854,16 @@ fun NavCapsule(
                                 role = Role.Tab
                             ) { onSelectIndex(index) },
                         shape = pillShape,
-                        color = bgColor,
+                        color = if (backdrop != null) Color.Transparent else bgColor,
                         border = pillBorderStroke
                     ) {
                         Row(
                             modifier = Modifier
                                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                 .drawBehind {
-                                    if (pillBorderAlpha > 0.02f) {
+                                    if (bubbleFillBrush != null) {
+                                        drawRect(brush = bubbleFillBrush)
+                                    } else if (backdrop == null && pillBorderAlpha > 0.02f) {
                                         drawRect(
                                             brush = Brush.verticalGradient(
                                                 colors = listOf(
@@ -957,7 +987,7 @@ fun NavCapsule(
             .navigationBarsPadding()
             .padding(horizontal = 14.dp, vertical = 6.dp)
     ) {
-        if (hazeState == null) {
+        if (backdrop == null) {
             LiquidGlassSurface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -974,9 +1004,17 @@ fun NavCapsule(
             }
         } else {
             val isDark = colorScheme.background.luminance() < 0.5f
-            val useRealBlur = GlassDefaults.enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val sdkInt = Build.VERSION.SDK_INT
+            val useBlur = GlassDefaults.enabled && sdkInt >= Build.VERSION_CODES.S
+            val useFullLiquidGlass = useBlur &&
+                GlassDefaults.lensEnabled &&
+                sdkInt >= Build.VERSION_CODES.TIRAMISU
             val surfaceColor = colorScheme.surface
-            val tintAlpha = if (isDark) GlassDefaults.tintAlphaDark else GlassDefaults.tintAlphaLight
+            val tintColor = if (isDark) {
+                surfaceColor.copy(alpha = GlassDefaults.tintAlphaDark)
+            } else {
+                Color.White.copy(alpha = GlassDefaults.tintAlphaLight)
+            }
             val borderColor = if (isDark) {
                 colorScheme.outline.copy(alpha = GlassDefaults.borderAlphaDark)
             } else {
@@ -993,22 +1031,36 @@ fun NavCapsule(
                         ambientColor = glassStyle.shadowTint,
                         spotColor = glassStyle.shadowTint
                     )
-                    .clip(capsuleShape)
                     .then(
-                        if (useRealBlur) {
-                            Modifier.hazeEffect(
-                                state = hazeState,
-                                style = HazeStyle(
-                                    backgroundColor = surfaceColor,
-                                    blurRadius = GlassDefaults.blurRadius,
-                                    tint = HazeTint(surfaceColor.copy(alpha = tintAlpha))
-                                )
+                        if (useBlur) {
+                            Modifier.drawBackdrop(
+                                backdrop = backdrop,
+                                shape = { capsuleShape },
+                                highlight = null,
+                                shadow = null,
+                                effects = {
+                                    if (useFullLiquidGlass) {
+                                        vibrancy()
+                                        blur(GlassDefaults.blurRadius.toPx())
+                                        lens(
+                                            refractionHeight = GlassDefaults.refractionHeight.toPx(),
+                                            refractionAmount = GlassDefaults.refractionAmount.toPx()
+                                        )
+                                    } else {
+                                        blur(GlassDefaults.blurRadius.toPx())
+                                    }
+                                },
+                                onDrawSurface = {
+                                    drawRect(tintColor)
+                                }
                             )
                         } else {
-                            Modifier.background(
-                                color = surfaceColor.copy(alpha = GlassDefaults.fallbackTintAlpha),
-                                shape = capsuleShape
-                            )
+                            Modifier
+                                .clip(capsuleShape)
+                                .background(
+                                    color = surfaceColor.copy(alpha = GlassDefaults.fallbackTintAlpha),
+                                    shape = capsuleShape
+                                )
                         }
                     )
                     .border(

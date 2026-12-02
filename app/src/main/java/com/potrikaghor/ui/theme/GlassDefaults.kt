@@ -4,31 +4,58 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Centralized tunable constants for real frosted-glass (Haze blur) surfaces.
- * Step 1: applied exclusively to the floating bottom [com.potrikaghor.ui.components.NavCapsule].
+ * Centralized tunable constants for real liquid-glass (Kyant Backdrop) surfaces.
+ * Step 2: applied exclusively to the floating bottom [com.potrikaghor.ui.components.NavCapsule].
  */
 object GlassDefaults {
-    /** Master switch for real frosted-glass blur. */
+    /** Master switch for real liquid-glass backdrop blur/refraction. */
     const val enabled: Boolean = true
 
-    /** Backdrop blur radius on Android 12+ (API 31+); denser option: 30.dp. */
-    val blurRadius: Dp = 18.dp
+    /** Backdrop blur radius on Android 12+ (API 31+). */
+    val blurRadius: Dp = 30.dp
 
-    /** Surface tint alpha in light mode (denser option: 0.72f); colour = MaterialTheme.colorScheme.surface. */
-    const val tintAlphaLight: Float = 0.50f
+    /** Master switch for optical lens refraction + vibrancy on Android 13+ (API 33+). */
+    const val lensEnabled: Boolean = true
 
-    /** Surface tint alpha in dark mode; colour = MaterialTheme.colorScheme.surface. */
-    const val tintAlphaDark: Float = 0.45f
+    /** Lens refraction height on Android 13+ (API 33+). */
+    val refractionHeight: Dp = 14.dp
+
+    /** Lens refraction distortion amount on Android 13+ (API 33+). */
+    val refractionAmount: Dp = 24.dp
+
+    /** Surface tint alpha in light mode (colour = Color.White). */
+    const val tintAlphaLight: Float = 0.26f
+
+    /** Surface tint alpha in dark mode (colour = MaterialTheme.colorScheme.surface). */
+    const val tintAlphaDark: Float = 0.30f
 
     /** Fallback surface alpha used on API < 31 or whenever [enabled] is false. */
     const val fallbackTintAlpha: Float = 0.90f
 
-    /** 1.dp border alpha in light mode (Color.White at this alpha). */
-    const val borderAlpha: Float = 0.55f
+    /** 1.dp capsule border alpha in light mode (Color.White at this alpha). */
+    const val borderAlpha: Float = 0.75f
 
-    /** 1.dp border alpha in dark mode (MaterialTheme.colorScheme.outline at this alpha). */
+    /** 1.dp capsule border alpha in dark mode (MaterialTheme.colorScheme.outline at this alpha). */
     const val borderAlphaDark: Float = 0.60f
 
-    /** Border width for the frosted-glass capsule. */
+    /** Border width for the liquid-glass capsule. */
     val borderWidth: Dp = 1.dp
+
+    /** Selected-item glass bubble vertical gradient top alpha (Color.White). */
+    const val selectedBubbleTopAlpha: Float = 0.70f
+
+    /** Selected-item glass bubble vertical gradient bottom alpha (Color.White). */
+    const val selectedBubbleBottomAlpha: Float = 0.35f
+
+    /** Selected-item glass bubble border alpha (Color.White). */
+    const val selectedBubbleBorderAlpha: Float = 0.90f
+
+    /** Selected-item glass bubble border width. */
+    val selectedBubbleBorderWidth: Dp = 1.dp
+
+    /** Selected-item glass bubble soft shadow elevation. */
+    val selectedBubbleShadowElevation: Dp = 4.dp
+
+    /** Selected-item glass bubble shadow colour alpha (Color.Black). */
+    const val selectedBubbleShadowAlpha: Float = 0.12f
 }
