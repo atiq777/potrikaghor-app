@@ -1,5 +1,6 @@
 package com.potrikaghor.ui.screens
 
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
@@ -18,11 +19,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -86,10 +89,18 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -103,6 +114,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
 import com.potrikaghor.data.AppStateRepository
 import com.potrikaghor.data.CachedHomeFeedResult
 import com.potrikaghor.data.NewsRepository
@@ -121,11 +138,13 @@ import com.potrikaghor.ui.components.LiquidGlassTopOverlay
 import com.potrikaghor.ui.components.MotionTokens
 import com.potrikaghor.ui.components.PaperAvatar
 import com.potrikaghor.ui.components.SkeletonCard
+import com.potrikaghor.ui.components.liquidGlassAmbientBackdrop
 import com.potrikaghor.ui.components.liquidGlassCard
 import com.potrikaghor.ui.components.pressScaleEffect
 import com.potrikaghor.ui.components.rememberReducedMotion
 import com.potrikaghor.ui.components.subtleClickable
 import com.potrikaghor.ui.theme.FlagRed
+import com.potrikaghor.ui.theme.GlassDefaults
 import com.potrikaghor.ui.theme.LiquidGlassStyle
 import com.potrikaghor.ui.theme.LocalLiquidGlass
 import com.potrikaghor.ui.util.BengaliUtils
@@ -293,7 +312,8 @@ fun PersonalHomeScreen(
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenCoverage: () -> Unit = {},
-    bottomBarPadding: Dp = 0.dp
+    bottomBarPadding: Dp = 0.dp,
+    backdrop: LayerBackdrop? = null
 ) {
     val appState by appRepo.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -727,9 +747,12 @@ fun PersonalHomeScreen(
         }
     }
 
+    val canUseBackdrop = GlassDefaults.enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
     Box(modifier = Modifier.fillMaxSize()) {
-        // Layer 1 (Full-bleed scrolling feed): flows underneath the translucent top glass header
-        // and underneath the floating bottom NavCapsule.
+        // Layer 1 (Full-bleed scrolling feed): recorded as the shared LayerBackdrop source
+        // so both the Home top glass overlay (Layer 2) and the floating bottom NavCapsule
+        // blur the live scrolling news content without self-recording.
         PullToRefreshBox(
             isRefreshing = isManualRefreshing,
             onRefresh = { loadData(true) },
@@ -743,7 +766,16 @@ fun PersonalHomeScreen(
                         .padding(top = headerHeightDp)
                 )
             },
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (canUseBackdrop && backdrop != null) {
+                        Modifier.layerBackdrop(backdrop)
+                    } else {
+                        Modifier
+                    }
+                )
+                .liquidGlassAmbientBackdrop(baseColor = MaterialTheme.colorScheme.background)
         ) {
             Crossfade(
                 targetState = bodyState,
@@ -1342,301 +1374,445 @@ fun PersonalHomeScreen(
             }
         }
 
-        // Layer 2 (Floating Translucent Liquid Glass Header & Filter Chips Overlay):
-        // Scrolling feed cards glide softly underneath this frosted glass panel while all
-        // foreground typography, chips, and actions remain razor-sharp.
+        // Layer 2 (Floating Frosted/Liquid Glass Header & Filter Chips Overlay):
+        // Single glass surface sampling the shared LayerBackdrop so scrolling headlines and
+        // images blur behind the header while foreground text, buttons, and chips stay sharp.
+        val useGlassChipBubbles = backdrop != null
+        val topHeaderContent: @Composable ColumnScope.() -> Unit = {
+            TopAppBar(
+                modifier = Modifier.graphicsLayer { alpha = headerAlpha },
+                title = {
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "পত্রিকাঘর",
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontSize = 21.sp,
+                                    lineHeight = 25.sp,
+                                    fontWeight = FontWeight.Black,
+                                    fontFamily = FontFamily.Serif
+                                )
+                            )
+                            Text(
+                                text = ".",
+                                color = FlagRed,
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontSize = 21.sp,
+                                    lineHeight = 25.sp,
+                                    fontWeight = FontWeight.Black,
+                                    fontFamily = FontFamily.Serif
+                                )
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Box(
+                                modifier = Modifier.liquidGlassCard(
+                                    shape = CircleShape,
+                                    style = glassStyle,
+                                    containerColor = glassStyle.activePillContainer,
+                                    borderWidth = 0.8.dp,
+                                    specularStrength = 0.85f
+                                )
+                            ) {
+                                Text(
+                                    text = "আমার নিউজ",
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = 11.sp,
+                                        lineHeight = 14.sp
+                                    ),
+                                    color = glassStyle.activePillContent,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        Text(
+                            text = BengaliUtils.bnToday(),
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = onOpenSearch,
+                        interactionSource = searchBtnInteraction,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .pressScaleEffect(searchBtnInteraction, pressedScale = 0.90f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .liquidGlassCard(
+                                    shape = CircleShape,
+                                    style = glassStyle,
+                                    containerColor = glassStyle.headerChipContainer,
+                                    borderWidth = 0.85.dp
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Filled.Search, contentDescription = "অনুসন্ধান")
+                        }
+                    }
+                    IconButton(
+                        onClick = { if (!isLoading && !isManualRefreshing) loadData(true) },
+                        enabled = !isLoading && !isManualRefreshing,
+                        interactionSource = refreshBtnInteraction,
+                        modifier = Modifier
+                            .testTag("home_refresh_button")
+                            .size(48.dp)
+                            .pressScaleEffect(refreshBtnInteraction, pressedScale = 0.90f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .liquidGlassCard(
+                                    shape = CircleShape,
+                                    style = glassStyle,
+                                    containerColor = glassStyle.headerChipContainer,
+                                    borderWidth = 0.85.dp
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Filled.Refresh,
+                                contentDescription = "রিফ্রেশ",
+                                modifier = Modifier.graphicsLayer { rotationZ = refreshRotation }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = Color.Transparent
+                )
+            )
+
+            // Category Chips Row
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 3.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                items(
+                    items = activeCategories.indices.toList(),
+                    key = { idx -> activeCategories[idx].id }
+                ) { idx ->
+                    val cat = activeCategories[idx]
+                    val isSelected = idx == selectedCategoryIndex
+                    HomeLiquidGlassChip(
+                        label = cat.label,
+                        selected = isSelected,
+                        onClick = {
+                            if (selectedCategoryIndex != idx) {
+                                stateHolder.saveScrollPosition(
+                                    categoryKey = effectiveCatKey,
+                                    feedMode = currentFeedMode,
+                                    index = listState.firstVisibleItemIndex,
+                                    offset = listState.firstVisibleItemScrollOffset
+                                )
+                                selectedCategoryIndex = idx
+                                stateHolder.selectedCategoryIndex = idx
+                            } else if (errorMsg != null || newsItems.isEmpty()) {
+                                loadData(true)
+                            }
+                        },
+                        shape = CircleShape,
+                        fontSize = 12.5.sp,
+                        reducedMotion = reducedMotion,
+                        glassStyle = glassStyle,
+                        unselectedContainerColor = glassStyle.headerChipContainer,
+                        useGlassBubble = useGlassChipBubbles
+                    )
+                }
+            }
+
+            // Secondary Division / District Filter Chips when "স্থানীয়" ("local") is selected
+            AnimatedVisibility(visible = currentCat?.id == "local") {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(
+                        items = BangladeshLocalRegions,
+                        key = { it.id }
+                    ) { region ->
+                        val isRegionSelected = region.id == selectedLocalRegionId
+                        HomeLiquidGlassChip(
+                            label = region.nameBn,
+                            selected = isRegionSelected,
+                            onClick = {
+                                if (selectedLocalRegionId != region.id) {
+                                    stateHolder.saveScrollPosition(
+                                        categoryKey = effectiveCatKey,
+                                        feedMode = currentFeedMode,
+                                        index = listState.firstVisibleItemIndex,
+                                        offset = listState.firstVisibleItemScrollOffset
+                                    )
+                                    selectedLocalRegionId = region.id
+                                    stateHolder.selectedLocalRegionId = region.id
+                                } else if (errorMsg != null || newsItems.isEmpty()) {
+                                    loadData(true)
+                                }
+                            },
+                            shape = CircleShape,
+                            fontSize = 11.5.sp,
+                            reducedMotion = reducedMotion,
+                            glassStyle = glassStyle,
+                            leadingIcon = if (region.isDivision) Icons.Filled.LocationOn else null,
+                            selectedContainerColor = glassStyle.activePillContainer,
+                            selectedContentColor = glassStyle.activePillContent,
+                            unselectedContainerColor = glassStyle.headerChipContainer,
+                            useGlassBubble = useGlassChipBubbles
+                        )
+                    }
+                }
+            }
+
+            // Feed Mode Toggle Chips: প্রধান সংবাদ | সর্বশেষ সংবাদ + Read Status Filter: সব খবর / অপঠিত আগে
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val feedModes = listOf(
+                    HomeFeedMode.TOP_STORIES to "প্রধান সংবাদ",
+                    HomeFeedMode.LATEST_NEWS to "সর্বশেষ সংবাদ"
+                )
+                items(
+                    items = feedModes,
+                    key = { it.first.name }
+                ) { (mode, modeLabel) ->
+                    val isModeSelected = currentFeedMode == mode
+                    val modeTestTag = if (mode == HomeFeedMode.TOP_STORIES) {
+                        "mode_chip_top_stories"
+                    } else {
+                        "mode_chip_latest_news"
+                    }
+                    HomeLiquidGlassChip(
+                        label = modeLabel,
+                        selected = isModeSelected,
+                        onClick = {
+                            if (currentFeedMode != mode) {
+                                stateHolder.saveScrollPosition(
+                                    categoryKey = effectiveCatKey,
+                                    feedMode = currentFeedMode,
+                                    index = listState.firstVisibleItemIndex,
+                                    offset = listState.firstVisibleItemScrollOffset
+                                )
+                                appRepo.setHomeFeedMode(mode)
+                            } else if (errorMsg != null || newsItems.isEmpty()) {
+                                loadData(true)
+                            }
+                        },
+                        shape = CircleShape,
+                        fontSize = 12.sp,
+                        reducedMotion = reducedMotion,
+                        glassStyle = glassStyle,
+                        modifier = Modifier.testTag(modeTestTag),
+                        leadingIcon = if (mode == HomeFeedMode.TOP_STORIES) {
+                            Icons.Filled.Bolt
+                        } else {
+                            Icons.Filled.Schedule
+                        },
+                        selectedContainerColor = glassStyle.activePillContainer,
+                        selectedContentColor = glassStyle.activePillContent,
+                        unselectedContainerColor = glassStyle.headerChipContainer,
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurface,
+                        useGlassBubble = useGlassChipBubbles
+                    )
+                }
+
+                item(key = "unread_first_filter") {
+                    val unreadFirst = appState.unreadFirst
+                    HomeLiquidGlassChip(
+                        label = if (unreadFirst) "অপঠিত আগে" else "সব খবর",
+                        selected = unreadFirst,
+                        onClick = { appRepo.setUnreadFirst(!unreadFirst) },
+                        shape = CircleShape,
+                        fontSize = 12.sp,
+                        reducedMotion = reducedMotion,
+                        glassStyle = glassStyle,
+                        modifier = Modifier.testTag("filter_chip_unread_first"),
+                        leadingIcon = if (unreadFirst) {
+                            Icons.Filled.MarkEmailUnread
+                        } else {
+                            Icons.Filled.FilterList
+                        },
+                        selectedContainerColor = glassStyle.activePillContainer,
+                        selectedContentColor = glassStyle.activePillContent,
+                        unselectedContainerColor = glassStyle.headerChipContainer,
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurface,
+                        useGlassBubble = useGlassChipBubbles
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            if ((isBackgroundRefreshing || (isLoading && newsItems.isNotEmpty())) && !isManualRefreshing) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                )
+            }
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
         ) {
-            LiquidGlassTopOverlay(
-                isScrolled = isScrolledUnderHeader,
-                style = glassStyle,
-                cornerRadius = 22.dp,
-                borderWidth = 0.85.dp,
-                enableBlur = true,
-                blurRadius = 12.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onSizeChanged { headerHeightPx = it.height }
-            ) {
-                TopAppBar(
-                    modifier = Modifier.graphicsLayer { alpha = headerAlpha },
-                    title = {
-                        Column {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "পত্রিকাঘর",
-                                    style = MaterialTheme.typography.headlineSmall.copy(
-                                        fontSize = 21.sp,
-                                        lineHeight = 25.sp,
-                                        fontWeight = FontWeight.Black,
-                                        fontFamily = FontFamily.Serif
-                                    )
-                                )
-                                Text(
-                                    text = ".",
-                                    color = FlagRed,
-                                    style = MaterialTheme.typography.headlineSmall.copy(
-                                        fontSize = 21.sp,
-                                        lineHeight = 25.sp,
-                                        fontWeight = FontWeight.Black,
-                                        fontFamily = FontFamily.Serif
-                                    )
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Box(
-                                    modifier = Modifier.liquidGlassCard(
-                                        shape = CircleShape,
-                                        style = glassStyle,
-                                        containerColor = glassStyle.activePillContainer,
-                                        borderWidth = 0.8.dp,
-                                        specularStrength = 0.85f
-                                    )
-                                ) {
-                                    Text(
-                                        text = "আমার নিউজ",
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontSize = 11.sp,
-                                            lineHeight = 14.sp
-                                        ),
-                                        color = glassStyle.activePillContent,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                            Text(
-                                text = BengaliUtils.bnToday(),
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 11.sp,
-                                    lineHeight = 14.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    },
-                    actions = {
-                        IconButton(
-                            onClick = onOpenSearch,
-                            interactionSource = searchBtnInteraction,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .pressScaleEffect(searchBtnInteraction, pressedScale = 0.90f)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .liquidGlassCard(
-                                        shape = CircleShape,
-                                        style = glassStyle,
-                                        containerColor = glassStyle.headerChipContainer,
-                                        borderWidth = 0.85.dp
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Filled.Search, contentDescription = "অনুসন্ধান")
-                            }
-                        }
-                        IconButton(
-                            onClick = { if (!isLoading && !isManualRefreshing) loadData(true) },
-                            enabled = !isLoading && !isManualRefreshing,
-                            interactionSource = refreshBtnInteraction,
-                            modifier = Modifier
-                                .testTag("home_refresh_button")
-                                .size(48.dp)
-                                .pressScaleEffect(refreshBtnInteraction, pressedScale = 0.90f)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .liquidGlassCard(
-                                        shape = CircleShape,
-                                        style = glassStyle,
-                                        containerColor = glassStyle.headerChipContainer,
-                                        borderWidth = 0.85.dp
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Filled.Refresh,
-                                    contentDescription = "রিফ্রেশ",
-                                    modifier = Modifier.graphicsLayer { rotationZ = refreshRotation }
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(4.dp))
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent,
-                        scrolledContainerColor = Color.Transparent
-                    )
+            if (backdrop == null) {
+                LiquidGlassTopOverlay(
+                    isScrolled = isScrolledUnderHeader,
+                    style = glassStyle,
+                    cornerRadius = 22.dp,
+                    borderWidth = 0.85.dp,
+                    enableBlur = true,
+                    blurRadius = 12.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onSizeChanged { headerHeightPx = it.height },
+                    content = topHeaderContent
+                )
+            } else {
+                val colorScheme = MaterialTheme.colorScheme
+                val isDark = colorScheme.background.luminance() < 0.5f
+                val sdkInt = Build.VERSION.SDK_INT
+                val useTopBlur = GlassDefaults.enabled &&
+                    GlassDefaults.topEnabled &&
+                    sdkInt >= Build.VERSION_CODES.S
+                val useTopVibrancy = useTopBlur && sdkInt >= Build.VERSION_CODES.TIRAMISU
+                val useTopLens = useTopVibrancy && GlassDefaults.topLensEnabled
+                val surfaceColor = colorScheme.surface
+                val topTintColor = if (isDark) {
+                    surfaceColor.copy(alpha = GlassDefaults.topTintAlphaDark)
+                } else {
+                    Color.White.copy(alpha = GlassDefaults.topTintAlphaLight)
+                }
+                val topBorderColor = if (isDark) {
+                    colorScheme.outline.copy(alpha = GlassDefaults.borderAlphaDark)
+                } else {
+                    Color.White.copy(alpha = GlassDefaults.borderAlpha)
+                }
+                val topCornerRadius = 22.dp
+                val topPanelShape = RoundedCornerShape(
+                    bottomStart = topCornerRadius,
+                    bottomEnd = topCornerRadius
                 )
 
-                // Category Chips Row
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    items(
-                        items = activeCategories.indices.toList(),
-                        key = { idx -> activeCategories[idx].id }
-                    ) { idx ->
-                        val cat = activeCategories[idx]
-                        val isSelected = idx == selectedCategoryIndex
-                        HomeLiquidGlassChip(
-                            label = cat.label,
-                            selected = isSelected,
-                            onClick = {
-                                if (selectedCategoryIndex != idx) {
-                                    stateHolder.saveScrollPosition(
-                                        categoryKey = effectiveCatKey,
-                                        feedMode = currentFeedMode,
-                                        index = listState.firstVisibleItemIndex,
-                                        offset = listState.firstVisibleItemScrollOffset
-                                    )
-                                    selectedCategoryIndex = idx
-                                    stateHolder.selectedCategoryIndex = idx
-                                } else if (errorMsg != null || newsItems.isEmpty()) {
-                                    loadData(true)
-                                }
-                            },
-                            shape = CircleShape,
-                            fontSize = 12.5.sp,
-                            reducedMotion = reducedMotion,
-                            glassStyle = glassStyle,
-                            unselectedContainerColor = glassStyle.headerChipContainer
-                        )
-                    }
-                }
-
-                // Secondary Division / District Filter Chips when "স্থানীয়" ("local") is selected
-                AnimatedVisibility(visible = currentCat?.id == "local") {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        items(
-                            items = BangladeshLocalRegions,
-                            key = { it.id }
-                        ) { region ->
-                            val isRegionSelected = region.id == selectedLocalRegionId
-                            HomeLiquidGlassChip(
-                                label = region.nameBn,
-                                selected = isRegionSelected,
-                                onClick = {
-                                    if (selectedLocalRegionId != region.id) {
-                                        stateHolder.saveScrollPosition(
-                                            categoryKey = effectiveCatKey,
-                                            feedMode = currentFeedMode,
-                                            index = listState.firstVisibleItemIndex,
-                                            offset = listState.firstVisibleItemScrollOffset
-                                        )
-                                        selectedLocalRegionId = region.id
-                                        stateHolder.selectedLocalRegionId = region.id
-                                    } else if (errorMsg != null || newsItems.isEmpty()) {
-                                        loadData(true)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onSizeChanged { headerHeightPx = it.height }
+                        .then(
+                            if (useTopBlur) {
+                                Modifier.drawBackdrop(
+                                    backdrop = backdrop,
+                                    shape = { topPanelShape },
+                                    highlight = null,
+                                    shadow = null,
+                                    effects = {
+                                        if (useTopVibrancy) {
+                                            vibrancy()
+                                        }
+                                        blur(GlassDefaults.topBlurRadius.toPx())
+                                        if (useTopLens) {
+                                            lens(
+                                                refractionHeight = GlassDefaults.refractionHeight.toPx(),
+                                                refractionAmount = GlassDefaults.refractionAmount.toPx()
+                                            )
+                                        }
+                                    },
+                                    onDrawSurface = {
+                                        drawRect(topTintColor)
                                     }
-                                },
-                                shape = CircleShape,
-                                fontSize = 11.5.sp,
-                                reducedMotion = reducedMotion,
-                                glassStyle = glassStyle,
-                                leadingIcon = if (region.isDivision) Icons.Filled.LocationOn else null,
-                                selectedContainerColor = glassStyle.activePillContainer,
-                                selectedContentColor = glassStyle.activePillContent,
-                                unselectedContainerColor = glassStyle.headerChipContainer
-                            )
-                        }
-                    }
-                }
-
-                // Feed Mode Toggle Chips: প্রধান সংবাদ | সর্বশেষ সংবাদ + Read Status Filter: সব খবর / অপঠিত আগে
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val feedModes = listOf(
-                        HomeFeedMode.TOP_STORIES to "প্রধান সংবাদ",
-                        HomeFeedMode.LATEST_NEWS to "সর্বশেষ সংবাদ"
-                    )
-                    items(
-                        items = feedModes,
-                        key = { it.first.name }
-                    ) { (mode, modeLabel) ->
-                        val isModeSelected = currentFeedMode == mode
-                        val modeTestTag = if (mode == HomeFeedMode.TOP_STORIES) {
-                            "mode_chip_top_stories"
-                        } else {
-                            "mode_chip_latest_news"
-                        }
-                        HomeLiquidGlassChip(
-                            label = modeLabel,
-                            selected = isModeSelected,
-                            onClick = {
-                                if (currentFeedMode != mode) {
-                                    stateHolder.saveScrollPosition(
-                                        categoryKey = effectiveCatKey,
-                                        feedMode = currentFeedMode,
-                                        index = listState.firstVisibleItemIndex,
-                                        offset = listState.firstVisibleItemScrollOffset
+                                )
+                            } else {
+                                Modifier
+                                    .clip(topPanelShape)
+                                    .background(
+                                        color = surfaceColor.copy(alpha = GlassDefaults.fallbackTintAlpha),
+                                        shape = topPanelShape
                                     )
-                                    appRepo.setHomeFeedMode(mode)
-                                } else if (errorMsg != null || newsItems.isEmpty()) {
-                                    loadData(true)
+                            }
+                        )
+                        .drawWithCache {
+                            val strokePx = GlassDefaults.borderWidth.toPx()
+                            val half = strokePx * 0.5f
+                            val w = size.width
+                            val h = size.height
+                            val r = (topCornerRadius.toPx() - half)
+                                .coerceIn(0f, minOf(w * 0.5f, (h - half).coerceAtLeast(0f)))
+                            val borderPath = Path().apply {
+                                if (r > 0f) {
+                                    arcTo(
+                                        rect = Rect(
+                                            left = half,
+                                            top = h - half - 2f * r,
+                                            right = half + 2f * r,
+                                            bottom = h - half
+                                        ),
+                                        startAngleDegrees = 180f,
+                                        sweepAngleDegrees = -90f,
+                                        forceMoveTo = true
+                                    )
+                                    lineTo(w - half - r, h - half)
+                                    arcTo(
+                                        rect = Rect(
+                                            left = w - half - 2f * r,
+                                            top = h - half - 2f * r,
+                                            right = w - half,
+                                            bottom = h - half
+                                        ),
+                                        startAngleDegrees = 90f,
+                                        sweepAngleDegrees = -90f,
+                                        forceMoveTo = false
+                                    )
+                                } else {
+                                    moveTo(half, h - half)
+                                    lineTo(w - half, h - half)
                                 }
-                            },
-                            shape = CircleShape,
-                            fontSize = 12.sp,
-                            reducedMotion = reducedMotion,
-                            glassStyle = glassStyle,
-                            modifier = Modifier.testTag(modeTestTag),
-                            leadingIcon = if (mode == HomeFeedMode.TOP_STORIES) {
-                                Icons.Filled.Bolt
-                            } else {
-                                Icons.Filled.Schedule
-                            },
-                            selectedContainerColor = glassStyle.activePillContainer,
-                            selectedContentColor = glassStyle.activePillContent,
-                            unselectedContainerColor = glassStyle.headerChipContainer,
-                            unselectedContentColor = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-
-                    item(key = "unread_first_filter") {
-                        val unreadFirst = appState.unreadFirst
-                        HomeLiquidGlassChip(
-                            label = if (unreadFirst) "অপঠিত আগে" else "সব খবর",
-                            selected = unreadFirst,
-                            onClick = { appRepo.setUnreadFirst(!unreadFirst) },
-                            shape = CircleShape,
-                            fontSize = 12.sp,
-                            reducedMotion = reducedMotion,
-                            glassStyle = glassStyle,
-                            modifier = Modifier.testTag("filter_chip_unread_first"),
-                            leadingIcon = if (unreadFirst) {
-                                Icons.Filled.MarkEmailUnread
-                            } else {
-                                Icons.Filled.FilterList
-                            },
-                            selectedContainerColor = glassStyle.activePillContainer,
-                            selectedContentColor = glassStyle.activePillContent,
-                            unselectedContainerColor = glassStyle.headerChipContainer,
-                            unselectedContentColor = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                if ((isBackgroundRefreshing || (isLoading && newsItems.isNotEmpty())) && !isManualRefreshing) {
-                    LinearProgressIndicator(
+                            }
+                            onDrawWithContent {
+                                drawContent()
+                                if (strokePx > 0f && w > 0f && h > 0f) {
+                                    drawPath(
+                                        path = borderPath,
+                                        color = topBorderColor,
+                                        style = Stroke(width = strokePx)
+                                    )
+                                }
+                            }
+                        }
+                ) {
+                    // Sibling background touch absorber so taps on empty header space do not
+                    // pass through to scrolled news cards underneath while chips/buttons work natively.
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(2.dp)
+                            .matchParentSize()
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        event.changes.forEach { change ->
+                                            if (!change.isConsumed) {
+                                                change.consume()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                    )
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        content = topHeaderContent
                     )
                 }
             }
@@ -1727,9 +1903,11 @@ private fun HomeLiquidGlassChip(
     selectedContainerColor: Color = glassStyle.activePillContainer,
     selectedContentColor: Color = glassStyle.activePillContent,
     unselectedContainerColor: Color = glassStyle.chipContainer,
-    unselectedContentColor: Color = MaterialTheme.colorScheme.onSurface
+    unselectedContentColor: Color = MaterialTheme.colorScheme.onSurface,
+    useGlassBubble: Boolean = false
 ) {
     val chipInteraction = remember { MutableInteractionSource() }
+    val useSelectedGlassBubble = useGlassBubble && selected
     val chipBg by animateColorAsState(
         targetValue = if (selected) selectedContainerColor else unselectedContainerColor,
         animationSpec = tween(
@@ -1746,18 +1924,48 @@ private fun HomeLiquidGlassChip(
         ),
         label = "homeGlassChipText"
     )
+    val bubbleShadowColor = Color.Black.copy(alpha = GlassDefaults.selectedBubbleShadowAlpha)
+    val bubbleFillBrush = if (useSelectedGlassBubble) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = GlassDefaults.selectedBubbleTopAlpha),
+                Color.White.copy(alpha = GlassDefaults.selectedBubbleBottomAlpha)
+            )
+        )
+    } else {
+        null
+    }
 
     Box(
         modifier = modifier
             .heightIn(min = 36.dp)
             .semantics { this.selected = selected }
             .pressScaleEffect(chipInteraction, pressedScale = 0.95f)
-            .liquidGlassCard(
-                shape = shape,
-                style = glassStyle,
-                containerColor = chipBg,
-                borderWidth = 0.85.dp,
-                specularStrength = if (selected) 1.0f else 0.85f
+            .then(
+                if (useSelectedGlassBubble && bubbleFillBrush != null) {
+                    Modifier
+                        .shadow(
+                            elevation = GlassDefaults.selectedBubbleShadowElevation,
+                            shape = shape,
+                            ambientColor = bubbleShadowColor,
+                            spotColor = bubbleShadowColor
+                        )
+                        .clip(shape)
+                        .background(brush = bubbleFillBrush, shape = shape)
+                        .border(
+                            width = GlassDefaults.selectedBubbleBorderWidth,
+                            color = Color.White.copy(alpha = GlassDefaults.selectedBubbleBorderAlpha),
+                            shape = shape
+                        )
+                } else {
+                    Modifier.liquidGlassCard(
+                        shape = shape,
+                        style = glassStyle,
+                        containerColor = chipBg,
+                        borderWidth = 0.85.dp,
+                        specularStrength = if (selected) 1.0f else 0.85f
+                    )
+                }
             )
             .clickable(
                 interactionSource = chipInteraction,

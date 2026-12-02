@@ -298,13 +298,6 @@ fun PotrikaghorApp(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .then(
-                                if (useBackdropSource) {
-                                    Modifier.layerBackdrop(navBackdrop)
-                                } else {
-                                    Modifier
-                                }
-                            )
                             .liquidGlassAmbientBackdrop(baseColor = MaterialTheme.colorScheme.background)
                     ) {
                         androidx.compose.animation.AnimatedContent(
@@ -342,35 +335,49 @@ fun PotrikaghorApp(
                                     onOpenSearch = { currentScreen = Screen.Search },
                                     onOpenSettings = { selectedTab = 4 },
                                     onOpenCoverage = { selectedTab = 1 },
-                                    bottomBarPadding = bottomBarHeight
+                                    bottomBarPadding = bottomBarHeight,
+                                    backdrop = navBackdrop
                                 )
                             } else {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .padding(paddingValues)
-                                        .consumeWindowInsets(paddingValues)
+                                        .then(
+                                            if (useBackdropSource) {
+                                                Modifier.layerBackdrop(navBackdrop)
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .liquidGlassAmbientBackdrop(baseColor = MaterialTheme.colorScheme.background)
                                 ) {
-                                    when (tab) {
-                                        1 -> CoverageScreen(
-                                            appRepo = appRepo,
-                                            newsRepo = newsRepo,
-                                            onOpenReader = { paper, url, title -> openReaderChecked(paper, url, title) }
-                                        )
-                                        2 -> MyPapersScreen(
-                                            appRepo = appRepo,
-                                            onOpenReader = { paper, url -> openReaderChecked(paper, url) },
-                                            onAddPaper = { showAddPaperDialog = true },
-                                            onFixUrl = { paperToFixUrl = it }
-                                        )
-                                        3 -> BookmarksScreen(
-                                            appRepo = appRepo,
-                                            onOpenReader = { paper, url, title -> openReaderChecked(paper, url, title) }
-                                        )
-                                        4 -> SettingsScreen(
-                                            appRepo = appRepo,
-                                            newsRepo = newsRepo
-                                        )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(paddingValues)
+                                            .consumeWindowInsets(paddingValues)
+                                    ) {
+                                        when (tab) {
+                                            1 -> CoverageScreen(
+                                                appRepo = appRepo,
+                                                newsRepo = newsRepo,
+                                                onOpenReader = { paper, url, title -> openReaderChecked(paper, url, title) }
+                                            )
+                                            2 -> MyPapersScreen(
+                                                appRepo = appRepo,
+                                                onOpenReader = { paper, url -> openReaderChecked(paper, url) },
+                                                onAddPaper = { showAddPaperDialog = true },
+                                                onFixUrl = { paperToFixUrl = it }
+                                            )
+                                            3 -> BookmarksScreen(
+                                                appRepo = appRepo,
+                                                onOpenReader = { paper, url, title -> openReaderChecked(paper, url, title) }
+                                            )
+                                            4 -> SettingsScreen(
+                                                appRepo = appRepo,
+                                                newsRepo = newsRepo
+                                            )
+                                        }
                                     }
                                 }
                             }

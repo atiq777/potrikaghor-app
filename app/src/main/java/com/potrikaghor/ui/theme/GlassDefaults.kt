@@ -5,7 +5,8 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Centralized tunable constants for real liquid-glass (Kyant Backdrop) surfaces.
- * Step 2: applied exclusively to the floating bottom [com.potrikaghor.ui.components.NavCapsule].
+ * Step 2: floating bottom [com.potrikaghor.ui.components.NavCapsule].
+ * Step 3: Home tab top overlay in [com.potrikaghor.ui.screens.PersonalHomeScreen].
  */
 object GlassDefaults {
     /** Master switch for real liquid-glass backdrop blur/refraction. */
@@ -58,4 +59,19 @@ object GlassDefaults {
 
     /** Selected-item glass bubble shadow colour alpha (Color.Black). */
     const val selectedBubbleShadowAlpha: Float = 0.12f
+
+    /** Master switch for real liquid-glass backdrop on the Home tab top area. */
+    const val topEnabled: Boolean = true
+
+    /** Home top glass area backdrop blur radius on Android 12+ (API 31+). */
+    val topBlurRadius: Dp = 30.dp
+
+    /** Optical lens refraction toggle for the Home top glass area on Android 13+ (API 33+). */
+    const val topLensEnabled: Boolean = false
+
+    /** Home top glass area surface tint alpha in light mode (colour = Color.White). */
+    const val topTintAlphaLight: Float = 0.40f
+
+    /** Home top glass area surface tint alpha in dark mode (colour = MaterialTheme.colorScheme.surface). */
+    const val topTintAlphaDark: Float = 0.40f
 }
