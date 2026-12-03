@@ -60,9 +60,7 @@ import com.potrikaghor.ui.screens.PersonalHomeScreen
 import com.potrikaghor.ui.screens.ReaderScreen
 import com.potrikaghor.ui.screens.SearchScreen
 import com.potrikaghor.ui.screens.SettingsScreen
-import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.potrikaghor.ui.theme.GlassDefaults
 import com.potrikaghor.ui.theme.PotrikaghorTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -279,7 +277,6 @@ fun PotrikaghorApp(
                 )
             }
             is Screen.Main -> {
-                val useBackdropSource = GlassDefaults.enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                 val navBackdrop = rememberLayerBackdrop()
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
@@ -327,8 +324,8 @@ fun PotrikaghorApp(
                             },
                             label = "tabTransition"
                         ) { tab ->
-                            if (tab == 0) {
-                                PersonalHomeScreen(
+                            when (tab) {
+                                0 -> PersonalHomeScreen(
                                     appRepo = appRepo,
                                     newsRepo = newsRepo,
                                     onOpenReader = { paper, url, title -> openReaderChecked(paper, url, title) },
@@ -338,48 +335,29 @@ fun PotrikaghorApp(
                                     bottomBarPadding = bottomBarHeight,
                                     backdrop = navBackdrop
                                 )
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .then(
-                                            if (useBackdropSource) {
-                                                Modifier.layerBackdrop(navBackdrop)
-                                            } else {
-                                                Modifier
-                                            }
-                                        )
-                                        .liquidGlassAmbientBackdrop(baseColor = MaterialTheme.colorScheme.background)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(paddingValues)
-                                            .consumeWindowInsets(paddingValues)
-                                    ) {
-                                        when (tab) {
-                                            1 -> CoverageScreen(
-                                                appRepo = appRepo,
-                                                newsRepo = newsRepo,
-                                                onOpenReader = { paper, url, title -> openReaderChecked(paper, url, title) }
-                                            )
-                                            2 -> MyPapersScreen(
-                                                appRepo = appRepo,
-                                                onOpenReader = { paper, url -> openReaderChecked(paper, url) },
-                                                onAddPaper = { showAddPaperDialog = true },
-                                                onFixUrl = { paperToFixUrl = it }
-                                            )
-                                            3 -> BookmarksScreen(
-                                                appRepo = appRepo,
-                                                onOpenReader = { paper, url, title -> openReaderChecked(paper, url, title) }
-                                            )
-                                            4 -> SettingsScreen(
-                                                appRepo = appRepo,
-                                                newsRepo = newsRepo
-                                            )
-                                        }
-                                    }
-                                }
+                                1 -> CoverageScreen(
+                                    appRepo = appRepo,
+                                    newsRepo = newsRepo,
+                                    onOpenReader = { paper, url, title -> openReaderChecked(paper, url, title) },
+                                    backdrop = navBackdrop
+                                )
+                                2 -> MyPapersScreen(
+                                    appRepo = appRepo,
+                                    onOpenReader = { paper, url -> openReaderChecked(paper, url) },
+                                    onAddPaper = { showAddPaperDialog = true },
+                                    onFixUrl = { paperToFixUrl = it },
+                                    backdrop = navBackdrop
+                                )
+                                3 -> BookmarksScreen(
+                                    appRepo = appRepo,
+                                    onOpenReader = { paper, url, title -> openReaderChecked(paper, url, title) },
+                                    backdrop = navBackdrop
+                                )
+                                4 -> SettingsScreen(
+                                    appRepo = appRepo,
+                                    newsRepo = newsRepo,
+                                    backdrop = navBackdrop
+                                )
                             }
                         }
                     }

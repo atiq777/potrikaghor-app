@@ -1,10 +1,13 @@
 package com.potrikaghor.ui.screens
 
+import android.os.Build
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -46,8 +49,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -55,13 +56,19 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -71,18 +78,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
 import com.potrikaghor.data.AppStateRepository
 import com.potrikaghor.data.BlocklistRepository
 import com.potrikaghor.data.DirectoryRepository
 import com.potrikaghor.data.PapersData
 import com.potrikaghor.model.Paper
 import com.potrikaghor.ui.components.EmptyState
+import com.potrikaghor.ui.components.GlassTopPanel
 import com.potrikaghor.ui.components.MotionTokens
 import com.potrikaghor.ui.components.PaperAvatar
+import com.potrikaghor.ui.components.liquidGlassAmbientBackdrop
 import com.potrikaghor.ui.components.liquidGlassCard
 import com.potrikaghor.ui.components.pressScaleEffect
 import com.potrikaghor.ui.components.rememberReducedMotion
 import com.potrikaghor.ui.theme.FlagRed
+import com.potrikaghor.ui.theme.GlassDefaults
 import com.potrikaghor.ui.theme.LiquidGlassStyle
 import com.potrikaghor.ui.theme.LocalLiquidGlass
 import com.potrikaghor.ui.util.BengaliUtils
@@ -94,7 +106,8 @@ fun MyPapersScreen(
     appRepo: AppStateRepository,
     onOpenReader: (Paper, String) -> Unit,
     onAddPaper: () -> Unit,
-    onFixUrl: (Paper) -> Unit
+    onFixUrl: (Paper) -> Unit,
+    backdrop: LayerBackdrop? = null
 ) {
     val appState by appRepo.state.collectAsState()
     val reducedMotion = rememberReducedMotion()
@@ -203,14 +216,138 @@ fun MyPapersScreen(
     val glassStyle = LocalLiquidGlass.current
     val viewModeInteraction = remember { MutableInteractionSource() }
     val fabInteraction = remember { MutableInteractionSource() }
+    val density = LocalDensity.current
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    val headerHeightDp = if (headerHeightPx > 0) {
+        with(density) { headerHeightPx.toDp() }
+    } else {
+        290.dp
+    }
+    val canUseBackdrop = GlassDefaults.enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val useGlassBubble = backdrop != null
+    val isAppReady by appRepo.isReady.collectAsState()
+    val bodyState = when {
+        !isAppReady -> "loading"
+        filteredList.isEmpty() -> "empty"
+        appState.gridView -> "grid"
+        else -> "list"
+    }
 
-    Scaffold(
-        containerColor = Color.Transparent,
-        topBar = {
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Layer 1 (Full-bleed scrolling content): recorded as the shared LayerBackdrop source
+        // so both the top GlassTopPanel (Layer 2) and bottom NavCapsule blur the scrolling list/grid.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (canUseBackdrop && backdrop != null) {
+                        Modifier.layerBackdrop(backdrop)
+                    } else {
+                        Modifier
+                    }
+                )
+                .liquidGlassAmbientBackdrop(baseColor = MaterialTheme.colorScheme.background)
+        ) {
+            Crossfade(
+                targetState = bodyState,
+                animationSpec = tween(
+                    durationMillis = if (reducedMotion) 0 else MotionTokens.NORMAL_MS,
+                    easing = FastOutSlowInEasing
+                ),
+                label = "myPapersBodyCrossfade"
+            ) { state ->
+                when (state) {
+                    "loading" -> {
+                        com.potrikaghor.ui.components.BrandedLoadingIndicator(
+                            message = "পত্রিকা প্রস্তুত হচ্ছে...",
+                            logoSize = 72.dp,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(top = headerHeightDp)
+                        )
+                    }
+                    "empty" -> {
+                        EmptyState(
+                            icon = Icons.Filled.Star,
+                            title = "কোনো পত্রিকা মেলেনি",
+                            body = "আপনার অনুসন্ধান বা নির্বাচিত ক্যাটাগরিতে কোনো পত্রিকা পাওয়া যায়নি।",
+                            actionLabel = "সব দেখুন",
+                            onAction = {
+                                selectedCat = "all"
+                                selectedDivision = "all"
+                                selectedDistrict = "all"
+                                searchQuery = ""
+                                appRepo.setOnlyShowFavorites(false)
+                            },
+                            modifier = Modifier.padding(top = headerHeightDp)
+                        )
+                    }
+                    "grid" -> {
+                        LazyVerticalGrid(
+                            modifier = Modifier.fillMaxSize(),
+                            columns = GridCells.Fixed(2),
+                            contentPadding = PaddingValues(
+                                start = 14.dp,
+                                end = 14.dp,
+                                bottom = 82.dp,
+                                top = headerHeightDp + 6.dp
+                            ),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(filteredList, key = { it.url }) { paper ->
+                                MyPaperGridItem(
+                                    paper = paper,
+                                    isFav = appState.favs.contains(paper.url),
+                                    onToggleFav = { appRepo.toggleFav(paper.url) },
+                                    onOpen = {
+                                        appRepo.addRecent(paper.url)
+                                        onOpenReader(paper, paper.openUrl)
+                                    },
+                                    onFixUrl = { onFixUrl(paper) }
+                                )
+                            }
+                        }
+                    }
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                bottom = 82.dp,
+                                top = headerHeightDp + 4.dp
+                            )
+                        ) {
+                            items(filteredList, key = { it.url }) { paper ->
+                                MyPaperListItem(
+                                    paper = paper,
+                                    isFav = appState.favs.contains(paper.url),
+                                    onToggleFav = { appRepo.toggleFav(paper.url) },
+                                    onOpen = {
+                                        appRepo.addRecent(paper.url)
+                                        onOpenReader(paper, paper.openUrl)
+                                    },
+                                    onFixUrl = { onFixUrl(paper) },
+                                    onToggleHide = { appRepo.toggleHidePaper(paper.url) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Layer 2 (Top glass overlay outside the recorded backdrop source):
+        GlassTopPanel(
+            backdrop = backdrop,
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .onSizeChanged { headerHeightPx = it.height }
+        ) {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color.Transparent,
-                    scrolledContainerColor = glassStyle.floatingContainer
+                    scrolledContainerColor = Color.Transparent
                 ),
                 title = {
                     Column {
@@ -287,29 +424,7 @@ fun MyPapersScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                 }
             )
-        },
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = onAddPaper,
-                interactionSource = fabInteraction,
-                modifier = Modifier.pressScaleEffect(fabInteraction, pressedScale = 0.95f),
-                shape = CircleShape,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
-            ) {
-                Row(modifier = Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text("পত্রিকা যোগ করুন", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                }
-            }
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
+
             // Search Bar
             OutlinedTextField(
                 value = searchQuery,
@@ -437,7 +552,8 @@ fun MyPapersScreen(
                         shape = CircleShape,
                         fontSize = 12.5.sp,
                         reducedMotion = reducedMotion,
-                        glassStyle = glassStyle
+                        glassStyle = glassStyle,
+                        useGlassBubble = useGlassBubble
                     )
                 }
             }
@@ -470,7 +586,8 @@ fun MyPapersScreen(
                             shape = CircleShape,
                             fontSize = 11.5.sp,
                             reducedMotion = reducedMotion,
-                            glassStyle = glassStyle
+                            glassStyle = glassStyle,
+                            useGlassBubble = useGlassBubble
                         )
                     }
                 }
@@ -500,7 +617,8 @@ fun MyPapersScreen(
                                 shape = CircleShape,
                                 fontSize = 11.5.sp,
                                 reducedMotion = reducedMotion,
-                                glassStyle = glassStyle
+                                glassStyle = glassStyle,
+                                useGlassBubble = useGlassBubble
                             )
                         }
                     }
@@ -526,86 +644,25 @@ fun MyPapersScreen(
                 )
             }
 
-            val isAppReady by appRepo.isReady.collectAsState()
-            val bodyState = when {
-                !isAppReady -> "loading"
-                filteredList.isEmpty() -> "empty"
-                appState.gridView -> "grid"
-                else -> "list"
-            }
+            Spacer(modifier = Modifier.height(4.dp))
+        }
 
-            Crossfade(
-                targetState = bodyState,
-                animationSpec = tween(
-                    durationMillis = if (reducedMotion) 0 else MotionTokens.NORMAL_MS,
-                    easing = FastOutSlowInEasing
-                ),
-                label = "myPapersBodyCrossfade"
-            ) { state ->
-                when (state) {
-                    "loading" -> {
-                        com.potrikaghor.ui.components.BrandedLoadingIndicator(
-                            message = "পত্রিকা প্রস্তুত হচ্ছে...",
-                            logoSize = 72.dp,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    "empty" -> {
-                        EmptyState(
-                            icon = Icons.Filled.Star,
-                            title = "কোনো পত্রিকা মেলেনি",
-                            body = "আপনার অনুসন্ধান বা নির্বাচিত ক্যাটাগরিতে কোনো পত্রিকা পাওয়া যায়নি।",
-                            actionLabel = "সব দেখুন",
-                            onAction = {
-                                selectedCat = "all"
-                                selectedDivision = "all"
-                                selectedDistrict = "all"
-                                searchQuery = ""
-                                appRepo.setOnlyShowFavorites(false)
-                            }
-                        )
-                    }
-                    "grid" -> {
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(2),
-                            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 82.dp, top = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(filteredList, key = { it.url }) { paper ->
-                                MyPaperGridItem(
-                                    paper = paper,
-                                    isFav = appState.favs.contains(paper.url),
-                                    onToggleFav = { appRepo.toggleFav(paper.url) },
-                                    onOpen = {
-                                        appRepo.addRecent(paper.url)
-                                        onOpenReader(paper, paper.openUrl)
-                                    },
-                                    onFixUrl = { onFixUrl(paper) }
-                                )
-                            }
-                        }
-                    }
-                    else -> {
-                        LazyColumn(
-                            contentPadding = PaddingValues(bottom = 82.dp, top = 4.dp)
-                        ) {
-                            items(filteredList, key = { it.url }) { paper ->
-                                MyPaperListItem(
-                                    paper = paper,
-                                    isFav = appState.favs.contains(paper.url),
-                                    onToggleFav = { appRepo.toggleFav(paper.url) },
-                                    onOpen = {
-                                        appRepo.addRecent(paper.url)
-                                        onOpenReader(paper, paper.openUrl)
-                                    },
-                                    onFixUrl = { onFixUrl(paper) },
-                                    onToggleHide = { appRepo.toggleHidePaper(paper.url) }
-                                )
-                            }
-                        }
-                    }
-                }
+        // Layer 3 (Floating Action Button anchored at bottom-end as in the original Scaffold):
+        FloatingActionButton(
+            onClick = onAddPaper,
+            interactionSource = fabInteraction,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(16.dp)
+                .pressScaleEffect(fabInteraction, pressedScale = 0.95f),
+            shape = CircleShape,
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary
+        ) {
+            Row(modifier = Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(5.dp))
+                Text("পত্রিকা যোগ করুন", fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
         }
     }
@@ -619,9 +676,11 @@ private fun LiquidGlassFilterChip(
     shape: Shape = CircleShape,
     fontSize: TextUnit,
     reducedMotion: Boolean,
-    glassStyle: LiquidGlassStyle
+    glassStyle: LiquidGlassStyle,
+    useGlassBubble: Boolean = false
 ) {
     val chipInteraction = remember { MutableInteractionSource() }
+    val useSelectedGlassBubble = useGlassBubble && selected
     val targetBg = if (selected) {
         glassStyle.activePillContainer
     } else {
@@ -643,18 +702,48 @@ private fun LiquidGlassFilterChip(
         ),
         label = "glassChipText"
     )
+    val bubbleShadowColor = Color.Black.copy(alpha = GlassDefaults.selectedBubbleShadowAlpha)
+    val bubbleFillBrush = if (useSelectedGlassBubble) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = GlassDefaults.selectedBubbleTopAlpha),
+                Color.White.copy(alpha = GlassDefaults.selectedBubbleBottomAlpha)
+            )
+        )
+    } else {
+        null
+    }
 
     Box(
         modifier = Modifier
             .heightIn(min = 36.dp)
             .semantics { this.selected = selected }
             .pressScaleEffect(chipInteraction, pressedScale = 0.95f)
-            .liquidGlassCard(
-                shape = shape,
-                style = glassStyle,
-                containerColor = chipBg,
-                borderWidth = 0.85.dp,
-                specularStrength = if (selected) 1.0f else 0.85f
+            .then(
+                if (useSelectedGlassBubble && bubbleFillBrush != null) {
+                    Modifier
+                        .shadow(
+                            elevation = GlassDefaults.selectedBubbleShadowElevation,
+                            shape = shape,
+                            ambientColor = bubbleShadowColor,
+                            spotColor = bubbleShadowColor
+                        )
+                        .clip(shape)
+                        .background(brush = bubbleFillBrush, shape = shape)
+                        .border(
+                            width = GlassDefaults.selectedBubbleBorderWidth,
+                            color = Color.White.copy(alpha = GlassDefaults.selectedBubbleBorderAlpha),
+                            shape = shape
+                        )
+                } else {
+                    Modifier.liquidGlassCard(
+                        shape = shape,
+                        style = glassStyle,
+                        containerColor = chipBg,
+                        borderWidth = 0.85.dp,
+                        specularStrength = if (selected) 1.0f else 0.85f
+                    )
+                }
             )
             .clickable(
                 interactionSource = chipInteraction,

@@ -105,7 +105,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
@@ -1072,6 +1079,150 @@ fun NavCapsule(
                 capsuleContent()
             }
         }
+    }
+}
+
+/**
+ * Reusable top glass panel for main tabs (Coverage, My Papers, Bookmarks, Settings).
+ * Draws a single frosted/liquid glass surface using Kyant Backdrop with bottom-only rounded corners
+ * (22.dp), a 1.dp border along the bottom edge and bottom corners, background touch absorption,
+ * and a solid surface fallback when [backdrop] is null, API < 31, or glass is disabled.
+ */
+@Composable
+fun GlassTopPanel(
+    backdrop: LayerBackdrop?,
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 22.dp,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val isDark = colorScheme.background.luminance() < 0.5f
+    val sdkInt = Build.VERSION.SDK_INT
+    val canUseTopBlur = GlassDefaults.enabled &&
+        GlassDefaults.topEnabled &&
+        sdkInt >= Build.VERSION_CODES.S
+    val useTopVibrancy = canUseTopBlur && sdkInt >= Build.VERSION_CODES.TIRAMISU
+    val useTopLens = useTopVibrancy && GlassDefaults.topLensEnabled
+    val surfaceColor = colorScheme.surface
+    val topTintColor = if (isDark) {
+        surfaceColor.copy(alpha = GlassDefaults.topTintAlphaDark)
+    } else {
+        Color.White.copy(alpha = GlassDefaults.topTintAlphaLight)
+    }
+    val topBorderColor = if (isDark) {
+        colorScheme.outline.copy(alpha = GlassDefaults.borderAlphaDark)
+    } else {
+        Color.White.copy(alpha = GlassDefaults.borderAlpha)
+    }
+    val topPanelShape = RoundedCornerShape(
+        bottomStart = cornerRadius,
+        bottomEnd = cornerRadius
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (canUseTopBlur && backdrop != null) {
+                    Modifier.drawBackdrop(
+                        backdrop = backdrop,
+                        shape = { topPanelShape },
+                        highlight = null,
+                        shadow = null,
+                        effects = {
+                            if (useTopVibrancy) {
+                                vibrancy()
+                            }
+                            blur(GlassDefaults.topBlurRadius.toPx())
+                            if (useTopLens) {
+                                lens(
+                                    refractionHeight = GlassDefaults.refractionHeight.toPx(),
+                                    refractionAmount = GlassDefaults.refractionAmount.toPx()
+                                )
+                            }
+                        },
+                        onDrawSurface = {
+                            drawRect(topTintColor)
+                        }
+                    )
+                } else {
+                    Modifier
+                        .clip(topPanelShape)
+                        .background(
+                            color = surfaceColor.copy(alpha = GlassDefaults.fallbackTintAlpha),
+                            shape = topPanelShape
+                        )
+                }
+            )
+            .drawWithCache {
+                val strokePx = GlassDefaults.borderWidth.toPx()
+                val half = strokePx * 0.5f
+                val w = size.width
+                val h = size.height
+                val r = (cornerRadius.toPx() - half)
+                    .coerceIn(0f, minOf(w * 0.5f, (h - half).coerceAtLeast(0f)))
+                val borderPath = Path().apply {
+                    if (r > 0f) {
+                        arcTo(
+                            rect = Rect(
+                                left = half,
+                                top = h - half - 2f * r,
+                                right = half + 2f * r,
+                                bottom = h - half
+                            ),
+                            startAngleDegrees = 180f,
+                            sweepAngleDegrees = -90f,
+                            forceMoveTo = true
+                        )
+                        lineTo(w - half - r, h - half)
+                        arcTo(
+                            rect = Rect(
+                                left = w - half - 2f * r,
+                                top = h - half - 2f * r,
+                                right = w - half,
+                                bottom = h - half
+                            ),
+                            startAngleDegrees = 90f,
+                            sweepAngleDegrees = -90f,
+                            forceMoveTo = false
+                        )
+                    } else {
+                        moveTo(half, h - half)
+                        lineTo(w - half, h - half)
+                    }
+                }
+                onDrawWithContent {
+                    drawContent()
+                    if (strokePx > 0f && w > 0f && h > 0f) {
+                        drawPath(
+                            path = borderPath,
+                            color = topBorderColor,
+                            style = Stroke(width = strokePx)
+                        )
+                    }
+                }
+            }
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            event.changes.forEach { change ->
+                                if (!change.isConsumed) {
+                                    change.consume()
+                                }
+                            }
+                        }
+                    }
+                }
+        )
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            content = content
+        )
     }
 }
 

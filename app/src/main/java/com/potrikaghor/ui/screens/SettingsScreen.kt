@@ -100,6 +100,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
 import com.potrikaghor.BuildConfig
 import com.potrikaghor.LegalLinks
 import com.potrikaghor.data.AppStateRepository
@@ -107,12 +112,15 @@ import com.potrikaghor.data.BreakingNewsNotifier
 import com.potrikaghor.data.NewsRepository
 import com.potrikaghor.ui.components.AccentPaletteGrid
 import com.potrikaghor.ui.components.CustomAccentColorDialog
+import com.potrikaghor.ui.components.GlassTopPanel
 import com.potrikaghor.ui.components.MotionTokens
+import com.potrikaghor.ui.components.liquidGlassAmbientBackdrop
 import com.potrikaghor.ui.components.liquidGlassCard
 import com.potrikaghor.ui.components.pressScaleEffect
 import com.potrikaghor.ui.components.rememberReducedMotion
 import com.potrikaghor.ui.theme.AccentPalettes
 import com.potrikaghor.ui.theme.CUSTOM_ACCENT_INDEX
+import com.potrikaghor.ui.theme.GlassDefaults
 import com.potrikaghor.ui.theme.LiquidGlassStyle
 import com.potrikaghor.ui.theme.LocalLiquidGlass
 import com.potrikaghor.ui.util.BengaliUtils
@@ -122,7 +130,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsScreen(
     appRepo: AppStateRepository,
-    newsRepo: NewsRepository = NewsRepository()
+    newsRepo: NewsRepository = NewsRepository(),
+    backdrop: LayerBackdrop? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -169,31 +178,30 @@ fun SettingsScreen(
 
     val glassStyle = LocalLiquidGlass.current
     val reducedMotion = rememberReducedMotion()
+    val density = LocalDensity.current
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    val headerHeightDp = if (headerHeightPx > 0) {
+        with(density) { headerHeightPx.toDp() }
+    } else {
+        112.dp
+    }
+    val canUseBackdrop = GlassDefaults.enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-    Scaffold(
-        containerColor = Color.Transparent,
-        topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = glassStyle.floatingContainer
-                ),
-                title = {
-                    Text(
-                        text = "সেটিংস ও পছন্দসমূহ",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Serif
-                    )
-                }
-            )
-        }
-    ) { innerPadding ->
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Layer 1 (Full-bleed scrolling settings list): recorded as the shared LayerBackdrop source
+        // so both the top GlassTopPanel (Layer 2) and bottom NavCapsule blur the scrolling cards.
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(bottom = 90.dp)
+                .then(
+                    if (canUseBackdrop && backdrop != null) {
+                        Modifier.layerBackdrop(backdrop)
+                    } else {
+                        Modifier
+                    }
+                )
+                .liquidGlassAmbientBackdrop(baseColor = MaterialTheme.colorScheme.background),
+            contentPadding = PaddingValues(top = headerHeightDp + 4.dp, bottom = 90.dp)
         ) {
             // 1. চেহারার সেটিংস (Appearance)
             item {
@@ -1013,6 +1021,30 @@ fun SettingsScreen(
                     }
                 }
             }
+        }
+
+        // Layer 2 (Top glass overlay outside the recorded backdrop source):
+        GlassTopPanel(
+            backdrop = backdrop,
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .onSizeChanged { headerHeightPx = it.height }
+        ) {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = Color.Transparent
+                ),
+                title = {
+                    Text(
+                        text = "সেটিংস ও পছন্দসমূহ",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Serif
+                    )
+                }
+            )
         }
     }
 

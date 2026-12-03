@@ -1,10 +1,13 @@
 package com.potrikaghor.ui.screens
 
+import android.os.Build
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -36,7 +39,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -48,6 +50,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -55,7 +58,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -64,17 +71,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
 import com.potrikaghor.data.AppStateRepository
 import com.potrikaghor.model.Bookmark
 import com.potrikaghor.model.DefaultBookmarkFolders
 import com.potrikaghor.model.Paper
 import com.potrikaghor.ui.components.EmptyState
+import com.potrikaghor.ui.components.GlassTopPanel
 import com.potrikaghor.ui.components.MotionTokens
 import com.potrikaghor.ui.components.PaperAvatar
+import com.potrikaghor.ui.components.liquidGlassAmbientBackdrop
 import com.potrikaghor.ui.components.liquidGlassCard
 import com.potrikaghor.ui.components.pressScaleEffect
 import com.potrikaghor.ui.components.rememberReducedMotion
 import com.potrikaghor.ui.theme.BrandGreen
+import com.potrikaghor.ui.theme.GlassDefaults
 import com.potrikaghor.ui.theme.LiquidGlassStyle
 import com.potrikaghor.ui.theme.LocalLiquidGlass
 import com.potrikaghor.ui.util.BengaliUtils
@@ -85,7 +97,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun BookmarksScreen(
     appRepo: AppStateRepository,
-    onOpenReader: (Paper, String, String) -> Unit
+    onOpenReader: (Paper, String, String) -> Unit,
+    backdrop: LayerBackdrop? = null
 ) {
     val appState by appRepo.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -102,103 +115,44 @@ fun BookmarksScreen(
     val filteredBookmarks = remember(bookmarks, selectedFolder) {
         if (selectedFolder == "সব") bookmarks else bookmarks.filter { it.folder == selectedFolder }
     }
+    val density = LocalDensity.current
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    val headerHeightDp = if (headerHeightPx > 0) {
+        with(density) { headerHeightPx.toDp() }
+    } else {
+        if (showReadingHistoryTab) 164.dp else 212.dp
+    }
+    val canUseBackdrop = GlassDefaults.enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val useGlassBubble = backdrop != null
+    val isAppReady by appRepo.isReady.collectAsState()
 
-    Scaffold(
-        containerColor = Color.Transparent,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = glassStyle.floatingContainer
-                ),
-                title = {
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "বুকমার্ক ও পঠন ইতিহাস",
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontSize = 19.sp,
-                                    lineHeight = 24.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Serif
-                                )
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Box(
-                                modifier = Modifier.liquidGlassCard(
-                                    shape = CircleShape,
-                                    style = glassStyle,
-                                    containerColor = glassStyle.activePillContainer,
-                                    borderWidth = 0.8.dp,
-                                    specularStrength = 0.85f
-                                )
-                            ) {
-                                Text(
-                                    text = if (showReadingHistoryTab) {
-                                        "${BengaliUtils.bnDigits(readHistory.size)}টি পঠিত"
-                                    } else {
-                                        "${BengaliUtils.bnDigits(bookmarks.size)}টি সেভ করা"
-                                    },
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontSize = 11.sp,
-                                        lineHeight = 14.sp
-                                    ),
-                                    color = glassStyle.activePillContent,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                        Text(
-                            text = if (showReadingHistoryTab) {
-                                "আপনার সম্প্রতি পড়া সংবাদের তালিকা"
-                            } else {
-                                "ফোল্ডারে সাজানো আপনার পছন্দের সংবাদ"
-                            },
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 11.sp,
-                                lineHeight = 14.sp
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                actions = {
-                    if (showReadingHistoryTab && readHistory.isNotEmpty()) {
-                        TextButton(onClick = { appRepo.clearReadHistory() }) {
-                            Text("ইতিহাস মুছুন", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                        }
-                    }
-                }
-            )
-        }
-    ) { innerPadding ->
-        Column(
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Layer 1 (Full-bleed scrolling content): recorded as the shared LayerBackdrop source
+        // so both the top GlassTopPanel (Layer 2) and bottom NavCapsule blur the scrolling list.
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .then(
+                    if (canUseBackdrop && backdrop != null) {
+                        Modifier.layerBackdrop(backdrop)
+                    } else {
+                        Modifier
+                    }
+                )
+                .liquidGlassAmbientBackdrop(baseColor = MaterialTheme.colorScheme.background)
         ) {
-            // Segmented Switch: Bookmarks vs Reading History
-            BookmarksGlassTabSwitch(
-                showReadingHistoryTab = showReadingHistoryTab,
-                bookmarksCount = bookmarks.size,
-                historyCount = readHistory.size,
-                reducedMotion = reducedMotion,
-                glassStyle = glassStyle,
-                onSelectHistory = { showReadingHistoryTab = it }
-            )
-
             if (showReadingHistoryTab) {
                 if (readHistory.isEmpty()) {
                     EmptyState(
                         icon = Icons.Filled.History,
                         title = "কোনো পঠিত খবর নেই",
-                        body = "আপনি যে খবরগুলো পড়বেন সেগুলোর তালিকা এখানে সংরক্ষিত থাকবে, যাতে পরে সহজেই খুঁজে পান।"
+                        body = "আপনি যে খবরগুলো পড়বেন সেগুলোর তালিকা এখানে সংরক্ষিত থাকবে, যাতে পরে সহজেই খুঁজে পান।",
+                        modifier = Modifier.padding(top = headerHeightDp)
                     )
                 } else {
                     LazyColumn(
-                        contentPadding = PaddingValues(bottom = 82.dp, top = 4.dp)
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = headerHeightDp + 4.dp, bottom = 82.dp)
                     ) {
                         items(
                             items = readHistory,
@@ -281,25 +235,6 @@ fun BookmarksScreen(
                     }
                 }
             } else {
-                // Folder Tabs
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    items(DefaultBookmarkFolders, key = { it }) { folder ->
-                        val isSelected = selectedFolder == folder
-                        val count = if (folder == "সব") bookmarks.size else bookmarks.count { it.folder == folder }
-                        BookmarksGlassFolderChip(
-                            label = "$folder (${BengaliUtils.bnDigits(count)})",
-                            selected = isSelected,
-                            reducedMotion = reducedMotion,
-                            glassStyle = glassStyle,
-                            onClick = { selectedFolder = folder }
-                        )
-                    }
-                }
-
-                val isAppReady by appRepo.isReady.collectAsState()
                 val bookmarksState = when {
                     !isAppReady -> "loading"
                     filteredBookmarks.isEmpty() -> "empty"
@@ -319,7 +254,9 @@ fun BookmarksScreen(
                             com.potrikaghor.ui.components.BrandedLoadingIndicator(
                                 message = "লোড হচ্ছে...",
                                 logoSize = 72.dp,
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(top = headerHeightDp)
                             )
                         }
                         "empty" -> {
@@ -330,185 +267,188 @@ fun BookmarksScreen(
                                     "কোনো খবর পড়ার সময় উপরের বুকমার্ক আইকন চাপলে সেটি এখানে ফোল্ডারে সেভ হবে এবং অফলাইনেও পড়া যাবে।"
                                 } else {
                                     "'$selectedFolder' ফোল্ডারে বর্তমানে কোনো খবর নেই।"
-                                }
+                                },
+                                modifier = Modifier.padding(top = headerHeightDp)
                             )
                         }
                         else -> {
                             LazyColumn(
-                                contentPadding = PaddingValues(bottom = 82.dp, top = 4.dp)
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(top = headerHeightDp + 4.dp, bottom = 82.dp)
                             ) {
-                            items(
-                                items = filteredBookmarks,
-                                key = { it.url }
-                            ) { bookmark ->
-                                val paper = appRepo.paperFor(bookmark.paperUrl)
-                                    ?: Paper(bookmark.title, "", bookmark.paperUrl, "all")
-                                val cardInteraction = remember { MutableInteractionSource() }
-                                val folderInteraction = remember { MutableInteractionSource() }
-                                val delInteraction = remember { MutableInteractionSource() }
+                                items(
+                                    items = filteredBookmarks,
+                                    key = { it.url }
+                                ) { bookmark ->
+                                    val paper = appRepo.paperFor(bookmark.paperUrl)
+                                        ?: Paper(bookmark.title, "", bookmark.paperUrl, "all")
+                                    val cardInteraction = remember { MutableInteractionSource() }
+                                    val folderInteraction = remember { MutableInteractionSource() }
+                                    val delInteraction = remember { MutableInteractionSource() }
 
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 4.dp)
-                                        .pressScaleEffect(cardInteraction, pressedScale = 0.985f)
-                                        .liquidGlassCard(
-                                            shape = RoundedCornerShape(18.dp),
-                                            style = glassStyle,
-                                            containerColor = glassStyle.cardContainer,
-                                            borderWidth = 0.85.dp
-                                        )
-                                        .clickable(
-                                            interactionSource = cardInteraction,
-                                            indication = LocalIndication.current
-                                        ) {
-                                            onOpenReader(paper, bookmark.url, bookmark.title)
-                                        }
-                                ) {
-                                    Column(modifier = Modifier.padding(11.dp)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            PaperAvatar(paper = paper, size = 28.dp)
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = paper.bn,
-                                                    style = MaterialTheme.typography.labelMedium.copy(
-                                                        fontSize = 11.5.sp,
-                                                        lineHeight = 15.sp
-                                                    ),
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                                Text(
-                                                    text = BengaliUtils.bnAgo(bookmark.savedAt),
-                                                    style = MaterialTheme.typography.bodySmall.copy(
-                                                        fontSize = 11.sp,
-                                                        lineHeight = 14.sp
-                                                    ),
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-
-                                            // Folder Badge
-                                            Box(
-                                                modifier = Modifier
-                                                    .pressScaleEffect(folderInteraction, pressedScale = 0.95f)
-                                                    .liquidGlassCard(
-                                                        shape = CircleShape,
-                                                        style = glassStyle,
-                                                        containerColor = glassStyle.activePillContainer,
-                                                        borderWidth = 0.8.dp,
-                                                        specularStrength = 0.85f
-                                                    )
-                                                    .clickable(
-                                                        interactionSource = folderInteraction,
-                                                        indication = LocalIndication.current
-                                                    ) { changeFolderBookmark = bookmark }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 4.dp)
+                                            .pressScaleEffect(cardInteraction, pressedScale = 0.985f)
+                                            .liquidGlassCard(
+                                                shape = RoundedCornerShape(18.dp),
+                                                style = glassStyle,
+                                                containerColor = glassStyle.cardContainer,
+                                                borderWidth = 0.85.dp
+                                            )
+                                            .clickable(
+                                                interactionSource = cardInteraction,
+                                                indication = LocalIndication.current
                                             ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.5.dp),
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Icon(
-                                                        Icons.Filled.Folder,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(12.dp),
-                                                        tint = glassStyle.activePillContent
-                                                    )
-                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                onOpenReader(paper, bookmark.url, bookmark.title)
+                                            }
+                                    ) {
+                                        Column(modifier = Modifier.padding(11.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                PaperAvatar(paper = paper, size = 28.dp)
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Column(modifier = Modifier.weight(1f)) {
                                                     Text(
-                                                        text = bookmark.folder,
-                                                        style = MaterialTheme.typography.labelSmall.copy(
-                                                            fontSize = 10.5.sp,
-                                                            lineHeight = 14.sp
+                                                        text = paper.bn,
+                                                        style = MaterialTheme.typography.labelMedium.copy(
+                                                            fontSize = 11.5.sp,
+                                                            lineHeight = 15.sp
                                                         ),
-                                                        color = glassStyle.activePillContent,
+                                                        color = MaterialTheme.colorScheme.primary,
                                                         fontWeight = FontWeight.Bold
                                                     )
-                                                }
-                                            }
-
-                                            IconButton(
-                                                onClick = {
-                                                    val removed = bookmark
-                                                    val idx = bookmarks.indexOf(removed)
-                                                    appRepo.removeBookmark(bookmark.url)
-                                                    scope.launch {
-                                                        val res = snackbarHostState.showSnackbar(
-                                                            message = "বুকমার্ক সরানো হয়েছে",
-                                                            actionLabel = "ফিরিয়ে আনুন",
-                                                            duration = SnackbarDuration.Short
-                                                        )
-                                                        if (res == SnackbarResult.ActionPerformed) {
-                                                            appRepo.restoreBookmark(removed, idx)
-                                                        }
-                                                    }
-                                                },
-                                                interactionSource = delInteraction,
-                                                modifier = Modifier
-                                                    .size(36.dp)
-                                                    .pressScaleEffect(delInteraction, pressedScale = 0.88f)
-                                            ) {
-                                                Icon(
-                                                    Icons.Filled.DeleteOutline,
-                                                    contentDescription = "মুছুন",
-                                                    tint = MaterialTheme.colorScheme.error,
-                                                    modifier = Modifier.size(19.dp)
-                                                )
-                                            }
-                                        }
-
-                                        Spacer(modifier = Modifier.height(7.dp))
-
-                                        Text(
-                                            text = bookmark.title,
-                                            style = MaterialTheme.typography.titleMedium.copy(
-                                                fontSize = 15.sp,
-                                                lineHeight = 20.5.sp
-                                            ),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            fontWeight = FontWeight.Bold,
-                                            fontFamily = FontFamily.Serif,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            if (bookmark.offlineContent != null) {
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Icon(
-                                                        Icons.Filled.OfflinePin,
-                                                        contentDescription = null,
-                                                        tint = BrandGreen,
-                                                        modifier = Modifier.size(15.dp)
-                                                    )
-                                                    Spacer(modifier = Modifier.width(4.dp))
                                                     Text(
-                                                        text = "অফলাইনে সংরক্ষিত",
+                                                        text = BengaliUtils.bnAgo(bookmark.savedAt),
                                                         style = MaterialTheme.typography.bodySmall.copy(
                                                             fontSize = 11.sp,
                                                             lineHeight = 14.sp
                                                         ),
-                                                        color = BrandGreen
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
                                                 }
-                                            } else {
-                                                Spacer(modifier = Modifier.width(1.dp))
+
+                                                // Folder Badge
+                                                Box(
+                                                    modifier = Modifier
+                                                        .pressScaleEffect(folderInteraction, pressedScale = 0.95f)
+                                                        .liquidGlassCard(
+                                                            shape = CircleShape,
+                                                            style = glassStyle,
+                                                            containerColor = glassStyle.activePillContainer,
+                                                            borderWidth = 0.8.dp,
+                                                            specularStrength = 0.85f
+                                                        )
+                                                        .clickable(
+                                                            interactionSource = folderInteraction,
+                                                            indication = LocalIndication.current
+                                                        ) { changeFolderBookmark = bookmark }
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.5.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Filled.Folder,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(12.dp),
+                                                            tint = glassStyle.activePillContent
+                                                        )
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        Text(
+                                                            text = bookmark.folder,
+                                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                                fontSize = 10.5.sp,
+                                                                lineHeight = 14.sp
+                                                            ),
+                                                            color = glassStyle.activePillContent,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
+                                                }
+
+                                                IconButton(
+                                                    onClick = {
+                                                        val removed = bookmark
+                                                        val idx = bookmarks.indexOf(removed)
+                                                        appRepo.removeBookmark(bookmark.url)
+                                                        scope.launch {
+                                                            val res = snackbarHostState.showSnackbar(
+                                                                message = "বুকমার্ক সরানো হয়েছে",
+                                                                actionLabel = "ফিরিয়ে আনুন",
+                                                                duration = SnackbarDuration.Short
+                                                            )
+                                                            if (res == SnackbarResult.ActionPerformed) {
+                                                                appRepo.restoreBookmark(removed, idx)
+                                                            }
+                                                        }
+                                                    },
+                                                    interactionSource = delInteraction,
+                                                    modifier = Modifier
+                                                        .size(36.dp)
+                                                        .pressScaleEffect(delInteraction, pressedScale = 0.88f)
+                                                ) {
+                                                    Icon(
+                                                        Icons.Filled.DeleteOutline,
+                                                        contentDescription = "মুছুন",
+                                                        tint = MaterialTheme.colorScheme.error,
+                                                        modifier = Modifier.size(19.dp)
+                                                    )
+                                                }
                                             }
-                                            StoryQuickActions(
-                                                title = bookmark.title,
-                                                url = bookmark.url,
-                                                iconSize = 16.dp,
-                                                touchSize = 34.dp
+
+                                            Spacer(modifier = Modifier.height(7.dp))
+
+                                            Text(
+                                                text = bookmark.title,
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontSize = 15.sp,
+                                                    lineHeight = 20.5.sp
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = FontFamily.Serif,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
                                             )
+
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                if (bookmark.offlineContent != null) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Icon(
+                                                            Icons.Filled.OfflinePin,
+                                                            contentDescription = null,
+                                                            tint = BrandGreen,
+                                                            modifier = Modifier.size(15.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        Text(
+                                                            text = "অফলাইনে সংরক্ষিত",
+                                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                                fontSize = 11.sp,
+                                                                lineHeight = 14.sp
+                                                            ),
+                                                            color = BrandGreen
+                                                        )
+                                                    }
+                                                } else {
+                                                    Spacer(modifier = Modifier.width(1.dp))
+                                                }
+                                                StoryQuickActions(
+                                                    title = bookmark.title,
+                                                    url = bookmark.url,
+                                                    iconSize = 16.dp,
+                                                    touchSize = 34.dp
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -517,8 +457,122 @@ fun BookmarksScreen(
                     }
                 }
             }
-            }
         }
+
+        // Layer 2 (Top glass overlay outside the recorded backdrop source):
+        GlassTopPanel(
+            backdrop = backdrop,
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .onSizeChanged { headerHeightPx = it.height }
+        ) {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = Color.Transparent
+                ),
+                title = {
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "বুকমার্ক ও পঠন ইতিহাস",
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontSize = 19.sp,
+                                    lineHeight = 24.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Serif
+                                )
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Box(
+                                modifier = Modifier.liquidGlassCard(
+                                    shape = CircleShape,
+                                    style = glassStyle,
+                                    containerColor = glassStyle.activePillContainer,
+                                    borderWidth = 0.8.dp,
+                                    specularStrength = 0.85f
+                                )
+                            ) {
+                                Text(
+                                    text = if (showReadingHistoryTab) {
+                                        "${BengaliUtils.bnDigits(readHistory.size)}টি পঠিত"
+                                    } else {
+                                        "${BengaliUtils.bnDigits(bookmarks.size)}টি সেভ করা"
+                                    },
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = 11.sp,
+                                        lineHeight = 14.sp
+                                    ),
+                                    color = glassStyle.activePillContent,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        Text(
+                            text = if (showReadingHistoryTab) {
+                                "আপনার সম্প্রতি পড়া সংবাদের তালিকা"
+                            } else {
+                                "ফোল্ডারে সাজানো আপনার পছন্দের সংবাদ"
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                actions = {
+                    if (showReadingHistoryTab && readHistory.isNotEmpty()) {
+                        TextButton(onClick = { appRepo.clearReadHistory() }) {
+                            Text("ইতিহাস মুছুন", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        }
+                    }
+                }
+            )
+
+            // Segmented Switch: Bookmarks vs Reading History
+            BookmarksGlassTabSwitch(
+                showReadingHistoryTab = showReadingHistoryTab,
+                bookmarksCount = bookmarks.size,
+                historyCount = readHistory.size,
+                reducedMotion = reducedMotion,
+                glassStyle = glassStyle,
+                useGlassBubble = useGlassBubble,
+                onSelectHistory = { showReadingHistoryTab = it }
+            )
+
+            if (!showReadingHistoryTab) {
+                // Folder Tabs
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    items(DefaultBookmarkFolders, key = { it }) { folder ->
+                        val isSelected = selectedFolder == folder
+                        val count = if (folder == "সব") bookmarks.size else bookmarks.count { it.folder == folder }
+                        BookmarksGlassFolderChip(
+                            label = "$folder (${BengaliUtils.bnDigits(count)})",
+                            selected = isSelected,
+                            reducedMotion = reducedMotion,
+                            glassStyle = glassStyle,
+                            useGlassBubble = useGlassBubble,
+                            onClick = { selectedFolder = folder }
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+        }
+
+        // Layer 3 (SnackbarHost anchored at bottom-center as in the original Scaffold):
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
     }
 
     // Change Folder Dialog
@@ -578,6 +632,7 @@ private fun BookmarksGlassTabSwitch(
     historyCount: Int,
     reducedMotion: Boolean,
     glassStyle: LiquidGlassStyle,
+    useGlassBubble: Boolean = false,
     onSelectHistory: (Boolean) -> Unit
 ) {
     Row(
@@ -601,6 +656,7 @@ private fun BookmarksGlassTabSwitch(
         )
         tabs.forEach { (isHistory, label) ->
             val isSelected = showReadingHistoryTab == isHistory
+            val useSelectedGlassBubble = useGlassBubble && isSelected
             val tabInteraction = remember(isHistory) { MutableInteractionSource() }
             val tabBg by animateColorAsState(
                 targetValue = if (isSelected) glassStyle.activePillContainer else Color.Transparent,
@@ -622,6 +678,17 @@ private fun BookmarksGlassTabSwitch(
                 ),
                 label = "bookmarksTabText"
             )
+            val bubbleShadowColor = Color.Black.copy(alpha = GlassDefaults.selectedBubbleShadowAlpha)
+            val bubbleFillBrush = if (useSelectedGlassBubble) {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = GlassDefaults.selectedBubbleTopAlpha),
+                        Color.White.copy(alpha = GlassDefaults.selectedBubbleBottomAlpha)
+                    )
+                )
+            } else {
+                null
+            }
 
             Box(
                 modifier = Modifier
@@ -630,16 +697,35 @@ private fun BookmarksGlassTabSwitch(
                     .semantics { this.selected = isSelected }
                     .pressScaleEffect(tabInteraction, pressedScale = 0.97f)
                     .then(
-                        if (isSelected) {
-                            Modifier.liquidGlassCard(
-                                shape = CircleShape,
-                                style = glassStyle,
-                                containerColor = tabBg,
-                                borderWidth = 0.85.dp,
-                                specularStrength = 1.0f
-                            )
-                        } else {
-                            Modifier.clip(CircleShape)
+                        when {
+                            useSelectedGlassBubble && bubbleFillBrush != null -> {
+                                Modifier
+                                    .shadow(
+                                        elevation = GlassDefaults.selectedBubbleShadowElevation,
+                                        shape = CircleShape,
+                                        ambientColor = bubbleShadowColor,
+                                        spotColor = bubbleShadowColor
+                                    )
+                                    .clip(CircleShape)
+                                    .background(brush = bubbleFillBrush, shape = CircleShape)
+                                    .border(
+                                        width = GlassDefaults.selectedBubbleBorderWidth,
+                                        color = Color.White.copy(alpha = GlassDefaults.selectedBubbleBorderAlpha),
+                                        shape = CircleShape
+                                    )
+                            }
+                            isSelected -> {
+                                Modifier.liquidGlassCard(
+                                    shape = CircleShape,
+                                    style = glassStyle,
+                                    containerColor = tabBg,
+                                    borderWidth = 0.85.dp,
+                                    specularStrength = 1.0f
+                                )
+                            }
+                            else -> {
+                                Modifier.clip(CircleShape)
+                            }
                         }
                     )
                     .clickable(
@@ -670,9 +756,11 @@ private fun BookmarksGlassFolderChip(
     selected: Boolean,
     reducedMotion: Boolean,
     glassStyle: LiquidGlassStyle,
+    useGlassBubble: Boolean = false,
     onClick: () -> Unit
 ) {
     val chipInteraction = remember { MutableInteractionSource() }
+    val useSelectedGlassBubble = useGlassBubble && selected
     val targetBg = if (selected) {
         glassStyle.activePillContainer
     } else {
@@ -698,18 +786,48 @@ private fun BookmarksGlassFolderChip(
         ),
         label = "bmFolderChipText"
     )
+    val bubbleShadowColor = Color.Black.copy(alpha = GlassDefaults.selectedBubbleShadowAlpha)
+    val bubbleFillBrush = if (useSelectedGlassBubble) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = GlassDefaults.selectedBubbleTopAlpha),
+                Color.White.copy(alpha = GlassDefaults.selectedBubbleBottomAlpha)
+            )
+        )
+    } else {
+        null
+    }
 
     Box(
         modifier = Modifier
             .heightIn(min = 36.dp)
             .semantics { this.selected = selected }
             .pressScaleEffect(chipInteraction, pressedScale = 0.95f)
-            .liquidGlassCard(
-                shape = CircleShape,
-                style = glassStyle,
-                containerColor = chipBg,
-                borderWidth = 0.85.dp,
-                specularStrength = if (selected) 1.0f else 0.85f
+            .then(
+                if (useSelectedGlassBubble && bubbleFillBrush != null) {
+                    Modifier
+                        .shadow(
+                            elevation = GlassDefaults.selectedBubbleShadowElevation,
+                            shape = CircleShape,
+                            ambientColor = bubbleShadowColor,
+                            spotColor = bubbleShadowColor
+                        )
+                        .clip(CircleShape)
+                        .background(brush = bubbleFillBrush, shape = CircleShape)
+                        .border(
+                            width = GlassDefaults.selectedBubbleBorderWidth,
+                            color = Color.White.copy(alpha = GlassDefaults.selectedBubbleBorderAlpha),
+                            shape = CircleShape
+                        )
+                } else {
+                    Modifier.liquidGlassCard(
+                        shape = CircleShape,
+                        style = glassStyle,
+                        containerColor = chipBg,
+                        borderWidth = 0.85.dp,
+                        specularStrength = if (selected) 1.0f else 0.85f
+                    )
+                }
             )
             .clickable(
                 interactionSource = chipInteraction,

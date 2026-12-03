@@ -1,5 +1,6 @@
 package com.potrikaghor.ui.screens
 
+import android.os.Build
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -10,6 +11,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -41,7 +44,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -50,6 +52,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,8 +64,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -71,6 +78,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
 import com.potrikaghor.data.AppStateRepository
 import com.potrikaghor.data.CachedCoverageResult
 import com.potrikaghor.data.NewsRepository
@@ -78,13 +87,16 @@ import com.potrikaghor.model.Coverage
 import com.potrikaghor.model.NewsItem
 import com.potrikaghor.model.Paper
 import com.potrikaghor.ui.components.EmptyState
+import com.potrikaghor.ui.components.GlassTopPanel
 import com.potrikaghor.ui.components.MotionTokens
 import com.potrikaghor.ui.components.PaperAvatar
 import com.potrikaghor.ui.components.SkeletonCard
+import com.potrikaghor.ui.components.liquidGlassAmbientBackdrop
 import com.potrikaghor.ui.components.liquidGlassCard
 import com.potrikaghor.ui.components.pressScaleEffect
 import com.potrikaghor.ui.components.rememberReducedMotion
 import com.potrikaghor.ui.components.subtleClickable
+import com.potrikaghor.ui.theme.GlassDefaults
 import com.potrikaghor.ui.theme.LiquidGlassStyle
 import com.potrikaghor.ui.theme.LocalLiquidGlass
 import com.potrikaghor.ui.util.BengaliUtils
@@ -220,7 +232,8 @@ internal fun coverageStableKey(prefix: String, index: Int, coverage: Coverage): 
 fun CoverageScreen(
     appRepo: AppStateRepository,
     newsRepo: NewsRepository,
-    onOpenReader: (Paper, String, String) -> Unit
+    onOpenReader: (Paper, String, String) -> Unit,
+    backdrop: LayerBackdrop? = null
 ) {
     val scope = rememberCoroutineScope()
     val reducedMotion = rememberReducedMotion()
@@ -396,95 +409,32 @@ fun CoverageScreen(
     }
     val refreshInteraction = remember { MutableInteractionSource() }
     val glassStyle = LocalLiquidGlass.current
+    val density = LocalDensity.current
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    val headerHeightDp = if (headerHeightPx > 0) {
+        with(density) { headerHeightPx.toDp() }
+    } else {
+        164.dp
+    }
+    val canUseBackdrop = GlassDefaults.enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val useGlassBubble = backdrop != null
+    val bodyState = resolveCoverageBodyState(uiState)
 
-    Scaffold(
-        containerColor = Color.Transparent,
-        topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = glassStyle.floatingContainer
-                ),
-                title = {
-                    Column {
-                        Text(
-                            text = "কভারেজ তুলনা",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontSize = 19.sp,
-                                lineHeight = 24.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Serif
-                            )
-                        )
-                        Text(
-                            text = "কোন খবর কয়টি পত্রিকায়, কে কীভাবে শিরোনাম দিয়েছে",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 11.sp,
-                                lineHeight = 14.sp
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = { if (!isBusy) triggerManualRefresh() },
-                        enabled = !isBusy,
-                        interactionSource = refreshInteraction,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .pressScaleEffect(refreshInteraction, pressedScale = 0.90f)
-                            .liquidGlassCard(
-                                shape = CircleShape,
-                                style = glassStyle,
-                                containerColor = glassStyle.chipContainer,
-                                borderWidth = 0.85.dp
-                            )
-                    ) {
-                        Icon(
-                            Icons.Filled.Refresh,
-                            contentDescription = "রিফ্রেশ",
-                            modifier = Modifier.graphicsLayer { rotationZ = refreshRotation }
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-            )
-        }
-    ) { innerPadding ->
-        Column(
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Layer 1 (Full-bleed scrolling content): recorded as the shared LayerBackdrop source
+        // so both the top GlassTopPanel (Layer 2) and bottom NavCapsule blur the scrolling list.
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            // Edition Toggle: Bangladesh vs International
-            CoverageGlassEditionSwitch(
-                isIntl = isIntl,
-                reducedMotion = reducedMotion,
-                glassStyle = glassStyle,
-                onSelectEdition = { targetIntl ->
-                    if (isIntl != targetIntl) {
-                        stateHolder.saveScrollPosition(
-                            cacheKey = activeKey,
-                            index = listState.firstVisibleItemIndex,
-                            offset = listState.firstVisibleItemScrollOffset
-                        )
-                        stateHolder.isIntl = targetIntl
-                        isIntl = targetIntl
+                .then(
+                    if (canUseBackdrop && backdrop != null) {
+                        Modifier.layerBackdrop(backdrop)
+                    } else {
+                        Modifier
                     }
-                }
-            )
-
-            if (uiState.isRefreshing && uiState.coverageList.isNotEmpty()) {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.dp)
                 )
-            }
-
-            val bodyState = resolveCoverageBodyState(uiState)
-
+                .liquidGlassAmbientBackdrop(baseColor = MaterialTheme.colorScheme.background)
+        ) {
             Crossfade(
                 targetState = bodyState,
                 animationSpec = tween(
@@ -497,7 +447,7 @@ fun CoverageScreen(
                     CoverageBodyState.LOADING -> {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = 82.dp)
+                            contentPadding = PaddingValues(top = headerHeightDp + 4.dp, bottom = 82.dp)
                         ) {
                             item(key = "coverage_branded_loader") {
                                 com.potrikaghor.ui.components.BrandedLoadingIndicator(
@@ -517,7 +467,8 @@ fun CoverageScreen(
                             title = "কভারেজ লোড হয়নি",
                             body = uiState.errorMsg ?: "",
                             actionLabel = "আবার চেষ্টা করুন",
-                            onAction = { triggerManualRefresh() }
+                            onAction = { triggerManualRefresh() },
+                            modifier = Modifier.padding(top = headerHeightDp)
                         )
                     }
 
@@ -525,14 +476,16 @@ fun CoverageScreen(
                         EmptyState(
                             icon = Icons.Filled.Hub,
                             title = "কোনো কভারেজ পাওয়া যায়নি",
-                            body = "এই মুহূর্তে একাধিক পত্রিকায় প্রকাশিত কোনো সাধারণ ঘটনা মেলেনি। একটু পরে আবার চেষ্টা করুন।"
+                            body = "এই মুহূর্তে একাধিক পত্রিকায় প্রকাশিত কোনো সাধারণ ঘটনা মেলেনি। একটু পরে আবার চেষ্টা করুন।",
+                            modifier = Modifier.padding(top = headerHeightDp)
                         )
                     }
 
                     CoverageBodyState.CONTENT -> {
                         LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
                             state = listState,
-                            contentPadding = PaddingValues(bottom = 82.dp, top = 4.dp)
+                            contentPadding = PaddingValues(top = headerHeightDp + 4.dp, bottom = 82.dp)
                         ) {
                             if (manyCoverage.isNotEmpty()) {
                                 item(key = "header_many_coverage") {
@@ -605,6 +558,95 @@ fun CoverageScreen(
                 }
             }
         }
+
+        // Layer 2 (Top glass overlay outside the recorded backdrop source):
+        GlassTopPanel(
+            backdrop = backdrop,
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .onSizeChanged { headerHeightPx = it.height }
+        ) {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = Color.Transparent
+                ),
+                title = {
+                    Column {
+                        Text(
+                            text = "কভারেজ তুলনা",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 19.sp,
+                                lineHeight = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Serif
+                            )
+                        )
+                        Text(
+                            text = "কোন খবর কয়টি পত্রিকায়, কে কীভাবে শিরোনাম দিয়েছে",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = { if (!isBusy) triggerManualRefresh() },
+                        enabled = !isBusy,
+                        interactionSource = refreshInteraction,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .pressScaleEffect(refreshInteraction, pressedScale = 0.90f)
+                            .liquidGlassCard(
+                                shape = CircleShape,
+                                style = glassStyle,
+                                containerColor = glassStyle.chipContainer,
+                                borderWidth = 0.85.dp
+                            )
+                    ) {
+                        Icon(
+                            Icons.Filled.Refresh,
+                            contentDescription = "রিফ্রেশ",
+                            modifier = Modifier.graphicsLayer { rotationZ = refreshRotation }
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+            )
+
+            // Edition Toggle: Bangladesh vs International
+            CoverageGlassEditionSwitch(
+                isIntl = isIntl,
+                reducedMotion = reducedMotion,
+                glassStyle = glassStyle,
+                useGlassBubble = useGlassBubble,
+                onSelectEdition = { targetIntl ->
+                    if (isIntl != targetIntl) {
+                        stateHolder.saveScrollPosition(
+                            cacheKey = activeKey,
+                            index = listState.firstVisibleItemIndex,
+                            offset = listState.firstVisibleItemScrollOffset
+                        )
+                        stateHolder.isIntl = targetIntl
+                        isIntl = targetIntl
+                    }
+                }
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            if (uiState.isRefreshing && uiState.coverageList.isNotEmpty()) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                )
+            }
+        }
     }
 }
 
@@ -613,6 +655,7 @@ private fun CoverageGlassEditionSwitch(
     isIntl: Boolean,
     reducedMotion: Boolean,
     glassStyle: LiquidGlassStyle,
+    useGlassBubble: Boolean = false,
     onSelectEdition: (Boolean) -> Unit
 ) {
     Row(
@@ -638,6 +681,7 @@ private fun CoverageGlassEditionSwitch(
         }
         options.forEach { (targetIntl, label) ->
             val isSelected = isIntl == targetIntl
+            val useSelectedGlassBubble = useGlassBubble && isSelected
             val tabInteraction = remember(targetIntl) { MutableInteractionSource() }
             val tabBg by animateColorAsState(
                 targetValue = if (isSelected) glassStyle.activePillContainer else Color.Transparent,
@@ -659,6 +703,17 @@ private fun CoverageGlassEditionSwitch(
                 ),
                 label = "coverageEditionText"
             )
+            val bubbleShadowColor = Color.Black.copy(alpha = GlassDefaults.selectedBubbleShadowAlpha)
+            val bubbleFillBrush = if (useSelectedGlassBubble) {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = GlassDefaults.selectedBubbleTopAlpha),
+                        Color.White.copy(alpha = GlassDefaults.selectedBubbleBottomAlpha)
+                    )
+                )
+            } else {
+                null
+            }
 
             Box(
                 modifier = Modifier
@@ -667,16 +722,35 @@ private fun CoverageGlassEditionSwitch(
                     .semantics { this.selected = isSelected }
                     .pressScaleEffect(tabInteraction, pressedScale = 0.97f)
                     .then(
-                        if (isSelected) {
-                            Modifier.liquidGlassCard(
-                                shape = CircleShape,
-                                style = glassStyle,
-                                containerColor = tabBg,
-                                borderWidth = 0.85.dp,
-                                specularStrength = 1.0f
-                            )
-                        } else {
-                            Modifier.clip(CircleShape)
+                        when {
+                            useSelectedGlassBubble && bubbleFillBrush != null -> {
+                                Modifier
+                                    .shadow(
+                                        elevation = GlassDefaults.selectedBubbleShadowElevation,
+                                        shape = CircleShape,
+                                        ambientColor = bubbleShadowColor,
+                                        spotColor = bubbleShadowColor
+                                    )
+                                    .clip(CircleShape)
+                                    .background(brush = bubbleFillBrush, shape = CircleShape)
+                                    .border(
+                                        width = GlassDefaults.selectedBubbleBorderWidth,
+                                        color = Color.White.copy(alpha = GlassDefaults.selectedBubbleBorderAlpha),
+                                        shape = CircleShape
+                                    )
+                            }
+                            isSelected -> {
+                                Modifier.liquidGlassCard(
+                                    shape = CircleShape,
+                                    style = glassStyle,
+                                    containerColor = tabBg,
+                                    borderWidth = 0.85.dp,
+                                    specularStrength = 1.0f
+                                )
+                            }
+                            else -> {
+                                Modifier.clip(CircleShape)
+                            }
                         }
                     )
                     .clickable(
