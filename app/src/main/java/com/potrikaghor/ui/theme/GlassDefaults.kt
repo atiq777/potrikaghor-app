@@ -74,4 +74,46 @@ object GlassDefaults {
 
     /** Home top glass area surface tint alpha in dark mode (colour = MaterialTheme.colorScheme.surface). */
     const val topTintAlphaDark: Float = 0.40f
+
+    /** Step 5: master switch for the "clear glass window" look on selected bubbles/chips. */
+    const val selectedClearEnabled: Boolean = true
+
+    /** Step 5: smaller backdrop blur radius inside the selected bubble on Android 12+ (API 31+). */
+    val selectedBlurRadius: Dp = 7.dp
+
+    /** Step 5: optical lens refraction toggle on the selected bubble on Android 13+ (API 33+). */
+    const val selectedLensEnabled: Boolean = true
+
+    /** Step 5: lens refraction height for the selected bubble on Android 13+ (API 33+). */
+    val selectedRefractionHeight: Dp = 8.dp
+
+    /** Step 5: lens refraction distortion amount for the selected bubble on Android 13+ (API 33+). */
+    val selectedRefractionAmount: Dp = 12.dp
+
+    /** Step 5: selected clear-glass vertical gradient top alpha in light mode (Color.White). */
+    const val selectedClearTopAlphaLight: Float = 0.34f
+
+    /** Step 5: selected clear-glass vertical gradient bottom alpha in light mode (Color.White). */
+    const val selectedClearBottomAlphaLight: Float = 0.06f
+
+    /** Step 5: selected clear-glass vertical gradient top alpha in dark mode (Color.White). */
+    const val selectedClearTopAlphaDark: Float = 0.22f
+
+    /** Step 5: selected clear-glass vertical gradient bottom alpha in dark mode (Color.White). */
+    const val selectedClearBottomAlphaDark: Float = 0.04f
+
+    /** Step 5: selected clear-glass 1.dp white border alpha in light mode. */
+    const val selectedClearBorderAlphaLight: Float = 0.95f
+
+    /** Step 5: selected clear-glass 1.dp white border alpha in dark mode. */
+    const val selectedClearBorderAlphaDark: Float = 0.60f
+
+    /** Step 5: selected clear-glass soft shadow vertical offset. */
+    val selectedClearShadowOffsetY: Dp = 3.dp
+
+    /** Step 5: selected clear-glass soft shadow blur radius. */
+    val selectedClearShadowRadius: Dp = 10.dp
+
+    /** Step 5: selected clear-glass soft shadow black alpha. */
+    const val selectedClearShadowAlpha: Float = 0.16f
 }

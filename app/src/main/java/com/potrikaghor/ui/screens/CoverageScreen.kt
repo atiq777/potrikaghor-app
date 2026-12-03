@@ -76,10 +76,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.shadow.Shadow
 import com.potrikaghor.data.AppStateRepository
 import com.potrikaghor.data.CachedCoverageResult
 import com.potrikaghor.data.NewsRepository
@@ -624,6 +630,7 @@ fun CoverageScreen(
                 reducedMotion = reducedMotion,
                 glassStyle = glassStyle,
                 useGlassBubble = useGlassBubble,
+                backdrop = backdrop,
                 onSelectEdition = { targetIntl ->
                     if (isIntl != targetIntl) {
                         stateHolder.saveScrollPosition(
@@ -656,8 +663,19 @@ private fun CoverageGlassEditionSwitch(
     reducedMotion: Boolean,
     glassStyle: LiquidGlassStyle,
     useGlassBubble: Boolean = false,
+    backdrop: LayerBackdrop? = null,
     onSelectEdition: (Boolean) -> Unit
 ) {
+    val isDark = glassStyle.isDark
+    val canUseClearGlass = GlassDefaults.enabled &&
+        GlassDefaults.selectedClearEnabled &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val useClearLens = canUseClearGlass &&
+        GlassDefaults.selectedLensEnabled &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    val useClearVibrancy = canUseClearGlass &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -703,6 +721,31 @@ private fun CoverageGlassEditionSwitch(
                 ),
                 label = "coverageEditionText"
             )
+            val clearTopAlpha = if (isDark) {
+                GlassDefaults.selectedClearTopAlphaDark
+            } else {
+                GlassDefaults.selectedClearTopAlphaLight
+            }
+            val clearBottomAlpha = if (isDark) {
+                GlassDefaults.selectedClearBottomAlphaDark
+            } else {
+                GlassDefaults.selectedClearBottomAlphaLight
+            }
+            val clearBorderAlpha = if (isDark) {
+                GlassDefaults.selectedClearBorderAlphaDark
+            } else {
+                GlassDefaults.selectedClearBorderAlphaLight
+            }
+            val clearTintBrush = if (useSelectedGlassBubble && canUseClearGlass) {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = clearTopAlpha),
+                        Color.White.copy(alpha = clearBottomAlpha)
+                    )
+                )
+            } else {
+                null
+            }
             val bubbleShadowColor = Color.Black.copy(alpha = GlassDefaults.selectedBubbleShadowAlpha)
             val bubbleFillBrush = if (useSelectedGlassBubble) {
                 Brush.verticalGradient(
@@ -723,6 +766,42 @@ private fun CoverageGlassEditionSwitch(
                     .pressScaleEffect(tabInteraction, pressedScale = 0.97f)
                     .then(
                         when {
+                            useSelectedGlassBubble && canUseClearGlass && backdrop != null && clearTintBrush != null -> {
+                                Modifier
+                                    .drawBackdrop(
+                                        backdrop = backdrop,
+                                        shape = { CircleShape },
+                                        highlight = null,
+                                        shadow = {
+                                            Shadow(
+                                                radius = GlassDefaults.selectedClearShadowRadius,
+                                                offset = DpOffset(0.dp, GlassDefaults.selectedClearShadowOffsetY),
+                                                color = Color.Black,
+                                                alpha = GlassDefaults.selectedClearShadowAlpha
+                                            )
+                                        },
+                                        effects = {
+                                            if (useClearVibrancy) {
+                                                vibrancy()
+                                            }
+                                            blur(GlassDefaults.selectedBlurRadius.toPx())
+                                            if (useClearLens) {
+                                                lens(
+                                                    refractionHeight = GlassDefaults.selectedRefractionHeight.toPx(),
+                                                    refractionAmount = GlassDefaults.selectedRefractionAmount.toPx()
+                                                )
+                                            }
+                                        },
+                                        onDrawSurface = {
+                                            drawRect(brush = clearTintBrush)
+                                        }
+                                    )
+                                    .border(
+                                        width = GlassDefaults.selectedBubbleBorderWidth,
+                                        color = Color.White.copy(alpha = clearBorderAlpha),
+                                        shape = CircleShape
+                                    )
+                            }
                             useSelectedGlassBubble && bubbleFillBrush != null -> {
                                 Modifier
                                     .shadow(

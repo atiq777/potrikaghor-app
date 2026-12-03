@@ -69,10 +69,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.shadow.Shadow
 import com.potrikaghor.data.AppStateRepository
 import com.potrikaghor.model.Bookmark
 import com.potrikaghor.model.DefaultBookmarkFolders
@@ -541,6 +547,7 @@ fun BookmarksScreen(
                 reducedMotion = reducedMotion,
                 glassStyle = glassStyle,
                 useGlassBubble = useGlassBubble,
+                backdrop = backdrop,
                 onSelectHistory = { showReadingHistoryTab = it }
             )
 
@@ -559,6 +566,7 @@ fun BookmarksScreen(
                             reducedMotion = reducedMotion,
                             glassStyle = glassStyle,
                             useGlassBubble = useGlassBubble,
+                            backdrop = backdrop,
                             onClick = { selectedFolder = folder }
                         )
                     }
@@ -633,8 +641,19 @@ private fun BookmarksGlassTabSwitch(
     reducedMotion: Boolean,
     glassStyle: LiquidGlassStyle,
     useGlassBubble: Boolean = false,
+    backdrop: LayerBackdrop? = null,
     onSelectHistory: (Boolean) -> Unit
 ) {
+    val isDark = glassStyle.isDark
+    val canUseClearGlass = GlassDefaults.enabled &&
+        GlassDefaults.selectedClearEnabled &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val useClearLens = canUseClearGlass &&
+        GlassDefaults.selectedLensEnabled &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    val useClearVibrancy = canUseClearGlass &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -678,6 +697,31 @@ private fun BookmarksGlassTabSwitch(
                 ),
                 label = "bookmarksTabText"
             )
+            val clearTopAlpha = if (isDark) {
+                GlassDefaults.selectedClearTopAlphaDark
+            } else {
+                GlassDefaults.selectedClearTopAlphaLight
+            }
+            val clearBottomAlpha = if (isDark) {
+                GlassDefaults.selectedClearBottomAlphaDark
+            } else {
+                GlassDefaults.selectedClearBottomAlphaLight
+            }
+            val clearBorderAlpha = if (isDark) {
+                GlassDefaults.selectedClearBorderAlphaDark
+            } else {
+                GlassDefaults.selectedClearBorderAlphaLight
+            }
+            val clearTintBrush = if (useSelectedGlassBubble && canUseClearGlass) {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = clearTopAlpha),
+                        Color.White.copy(alpha = clearBottomAlpha)
+                    )
+                )
+            } else {
+                null
+            }
             val bubbleShadowColor = Color.Black.copy(alpha = GlassDefaults.selectedBubbleShadowAlpha)
             val bubbleFillBrush = if (useSelectedGlassBubble) {
                 Brush.verticalGradient(
@@ -698,6 +742,42 @@ private fun BookmarksGlassTabSwitch(
                     .pressScaleEffect(tabInteraction, pressedScale = 0.97f)
                     .then(
                         when {
+                            useSelectedGlassBubble && canUseClearGlass && backdrop != null && clearTintBrush != null -> {
+                                Modifier
+                                    .drawBackdrop(
+                                        backdrop = backdrop,
+                                        shape = { CircleShape },
+                                        highlight = null,
+                                        shadow = {
+                                            Shadow(
+                                                radius = GlassDefaults.selectedClearShadowRadius,
+                                                offset = DpOffset(0.dp, GlassDefaults.selectedClearShadowOffsetY),
+                                                color = Color.Black,
+                                                alpha = GlassDefaults.selectedClearShadowAlpha
+                                            )
+                                        },
+                                        effects = {
+                                            if (useClearVibrancy) {
+                                                vibrancy()
+                                            }
+                                            blur(GlassDefaults.selectedBlurRadius.toPx())
+                                            if (useClearLens) {
+                                                lens(
+                                                    refractionHeight = GlassDefaults.selectedRefractionHeight.toPx(),
+                                                    refractionAmount = GlassDefaults.selectedRefractionAmount.toPx()
+                                                )
+                                            }
+                                        },
+                                        onDrawSurface = {
+                                            drawRect(brush = clearTintBrush)
+                                        }
+                                    )
+                                    .border(
+                                        width = GlassDefaults.selectedBubbleBorderWidth,
+                                        color = Color.White.copy(alpha = clearBorderAlpha),
+                                        shape = CircleShape
+                                    )
+                            }
                             useSelectedGlassBubble && bubbleFillBrush != null -> {
                                 Modifier
                                     .shadow(
@@ -757,10 +837,22 @@ private fun BookmarksGlassFolderChip(
     reducedMotion: Boolean,
     glassStyle: LiquidGlassStyle,
     useGlassBubble: Boolean = false,
+    backdrop: LayerBackdrop? = null,
     onClick: () -> Unit
 ) {
     val chipInteraction = remember { MutableInteractionSource() }
     val useSelectedGlassBubble = useGlassBubble && selected
+    val isDark = glassStyle.isDark
+    val canUseClearGlass = useSelectedGlassBubble &&
+        GlassDefaults.enabled &&
+        GlassDefaults.selectedClearEnabled &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val useClearLens = canUseClearGlass &&
+        GlassDefaults.selectedLensEnabled &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    val useClearVibrancy = canUseClearGlass &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
     val targetBg = if (selected) {
         glassStyle.activePillContainer
     } else {
@@ -786,6 +878,31 @@ private fun BookmarksGlassFolderChip(
         ),
         label = "bmFolderChipText"
     )
+    val clearTopAlpha = if (isDark) {
+        GlassDefaults.selectedClearTopAlphaDark
+    } else {
+        GlassDefaults.selectedClearTopAlphaLight
+    }
+    val clearBottomAlpha = if (isDark) {
+        GlassDefaults.selectedClearBottomAlphaDark
+    } else {
+        GlassDefaults.selectedClearBottomAlphaLight
+    }
+    val clearBorderAlpha = if (isDark) {
+        GlassDefaults.selectedClearBorderAlphaDark
+    } else {
+        GlassDefaults.selectedClearBorderAlphaLight
+    }
+    val clearTintBrush = if (canUseClearGlass) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = clearTopAlpha),
+                Color.White.copy(alpha = clearBottomAlpha)
+            )
+        )
+    } else {
+        null
+    }
     val bubbleShadowColor = Color.Black.copy(alpha = GlassDefaults.selectedBubbleShadowAlpha)
     val bubbleFillBrush = if (useSelectedGlassBubble) {
         Brush.verticalGradient(
@@ -804,29 +921,68 @@ private fun BookmarksGlassFolderChip(
             .semantics { this.selected = selected }
             .pressScaleEffect(chipInteraction, pressedScale = 0.95f)
             .then(
-                if (useSelectedGlassBubble && bubbleFillBrush != null) {
-                    Modifier
-                        .shadow(
-                            elevation = GlassDefaults.selectedBubbleShadowElevation,
+                when {
+                    canUseClearGlass && backdrop != null && clearTintBrush != null -> {
+                        Modifier
+                            .drawBackdrop(
+                                backdrop = backdrop,
+                                shape = { CircleShape },
+                                highlight = null,
+                                shadow = {
+                                    Shadow(
+                                        radius = GlassDefaults.selectedClearShadowRadius,
+                                        offset = DpOffset(0.dp, GlassDefaults.selectedClearShadowOffsetY),
+                                        color = Color.Black,
+                                        alpha = GlassDefaults.selectedClearShadowAlpha
+                                    )
+                                },
+                                effects = {
+                                    if (useClearVibrancy) {
+                                        vibrancy()
+                                    }
+                                    blur(GlassDefaults.selectedBlurRadius.toPx())
+                                    if (useClearLens) {
+                                        lens(
+                                            refractionHeight = GlassDefaults.selectedRefractionHeight.toPx(),
+                                            refractionAmount = GlassDefaults.selectedRefractionAmount.toPx()
+                                        )
+                                    }
+                                },
+                                onDrawSurface = {
+                                    drawRect(brush = clearTintBrush)
+                                }
+                            )
+                            .border(
+                                width = GlassDefaults.selectedBubbleBorderWidth,
+                                color = Color.White.copy(alpha = clearBorderAlpha),
+                                shape = CircleShape
+                            )
+                    }
+                    useSelectedGlassBubble && bubbleFillBrush != null -> {
+                        Modifier
+                            .shadow(
+                                elevation = GlassDefaults.selectedBubbleShadowElevation,
+                                shape = CircleShape,
+                                ambientColor = bubbleShadowColor,
+                                spotColor = bubbleShadowColor
+                            )
+                            .clip(CircleShape)
+                            .background(brush = bubbleFillBrush, shape = CircleShape)
+                            .border(
+                                width = GlassDefaults.selectedBubbleBorderWidth,
+                                color = Color.White.copy(alpha = GlassDefaults.selectedBubbleBorderAlpha),
+                                shape = CircleShape
+                            )
+                    }
+                    else -> {
+                        Modifier.liquidGlassCard(
                             shape = CircleShape,
-                            ambientColor = bubbleShadowColor,
-                            spotColor = bubbleShadowColor
+                            style = glassStyle,
+                            containerColor = chipBg,
+                            borderWidth = 0.85.dp,
+                            specularStrength = if (selected) 1.0f else 0.85f
                         )
-                        .clip(CircleShape)
-                        .background(brush = bubbleFillBrush, shape = CircleShape)
-                        .border(
-                            width = GlassDefaults.selectedBubbleBorderWidth,
-                            color = Color.White.copy(alpha = GlassDefaults.selectedBubbleBorderAlpha),
-                            shape = CircleShape
-                        )
-                } else {
-                    Modifier.liquidGlassCard(
-                        shape = CircleShape,
-                        style = glassStyle,
-                        containerColor = chipBg,
-                        borderWidth = 0.85.dp,
-                        specularStrength = if (selected) 1.0f else 0.85f
-                    )
+                    }
                 }
             )
             .clickable(

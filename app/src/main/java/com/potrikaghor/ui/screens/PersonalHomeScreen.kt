@@ -111,6 +111,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -120,6 +121,7 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.shadow.Shadow
 import com.potrikaghor.data.AppStateRepository
 import com.potrikaghor.data.CachedHomeFeedResult
 import com.potrikaghor.data.NewsRepository
@@ -1525,7 +1527,8 @@ fun PersonalHomeScreen(
                         reducedMotion = reducedMotion,
                         glassStyle = glassStyle,
                         unselectedContainerColor = glassStyle.headerChipContainer,
-                        useGlassBubble = useGlassChipBubbles
+                        useGlassBubble = useGlassChipBubbles,
+                        backdrop = backdrop
                     )
                 }
             }
@@ -1566,7 +1569,8 @@ fun PersonalHomeScreen(
                             selectedContainerColor = glassStyle.activePillContainer,
                             selectedContentColor = glassStyle.activePillContent,
                             unselectedContainerColor = glassStyle.headerChipContainer,
-                            useGlassBubble = useGlassChipBubbles
+                            useGlassBubble = useGlassChipBubbles,
+                            backdrop = backdrop
                         )
                     }
                 }
@@ -1623,7 +1627,8 @@ fun PersonalHomeScreen(
                         selectedContentColor = glassStyle.activePillContent,
                         unselectedContainerColor = glassStyle.headerChipContainer,
                         unselectedContentColor = MaterialTheme.colorScheme.onSurface,
-                        useGlassBubble = useGlassChipBubbles
+                        useGlassBubble = useGlassChipBubbles,
+                        backdrop = backdrop
                     )
                 }
 
@@ -1647,7 +1652,8 @@ fun PersonalHomeScreen(
                         selectedContentColor = glassStyle.activePillContent,
                         unselectedContainerColor = glassStyle.headerChipContainer,
                         unselectedContentColor = MaterialTheme.colorScheme.onSurface,
-                        useGlassBubble = useGlassChipBubbles
+                        useGlassBubble = useGlassChipBubbles,
+                        backdrop = backdrop
                     )
                 }
             }
@@ -1904,10 +1910,44 @@ private fun HomeLiquidGlassChip(
     selectedContentColor: Color = glassStyle.activePillContent,
     unselectedContainerColor: Color = glassStyle.chipContainer,
     unselectedContentColor: Color = MaterialTheme.colorScheme.onSurface,
-    useGlassBubble: Boolean = false
+    useGlassBubble: Boolean = false,
+    backdrop: LayerBackdrop? = null
 ) {
     val chipInteraction = remember { MutableInteractionSource() }
     val useSelectedGlassBubble = useGlassBubble && selected
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val sdkInt = Build.VERSION.SDK_INT
+    val canUseClearGlass = useSelectedGlassBubble &&
+        GlassDefaults.enabled &&
+        GlassDefaults.selectedClearEnabled &&
+        sdkInt >= Build.VERSION_CODES.S
+    val useClearVibrancy = canUseClearGlass && sdkInt >= Build.VERSION_CODES.TIRAMISU
+    val useClearLens = useClearVibrancy && GlassDefaults.selectedLensEnabled
+    val clearTopAlpha = if (isDark) {
+        GlassDefaults.selectedClearTopAlphaDark
+    } else {
+        GlassDefaults.selectedClearTopAlphaLight
+    }
+    val clearBottomAlpha = if (isDark) {
+        GlassDefaults.selectedClearBottomAlphaDark
+    } else {
+        GlassDefaults.selectedClearBottomAlphaLight
+    }
+    val clearBorderAlpha = if (isDark) {
+        GlassDefaults.selectedClearBorderAlphaDark
+    } else {
+        GlassDefaults.selectedClearBorderAlphaLight
+    }
+    val clearTintBrush = if (canUseClearGlass && backdrop != null) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = clearTopAlpha),
+                Color.White.copy(alpha = clearBottomAlpha)
+            )
+        )
+    } else {
+        null
+    }
     val chipBg by animateColorAsState(
         targetValue = if (selected) selectedContainerColor else unselectedContainerColor,
         animationSpec = tween(
@@ -1925,7 +1965,7 @@ private fun HomeLiquidGlassChip(
         label = "homeGlassChipText"
     )
     val bubbleShadowColor = Color.Black.copy(alpha = GlassDefaults.selectedBubbleShadowAlpha)
-    val bubbleFillBrush = if (useSelectedGlassBubble) {
+    val bubbleFillBrush = if (useSelectedGlassBubble && clearTintBrush == null) {
         Brush.verticalGradient(
             colors = listOf(
                 Color.White.copy(alpha = GlassDefaults.selectedBubbleTopAlpha),
@@ -1942,29 +1982,68 @@ private fun HomeLiquidGlassChip(
             .semantics { this.selected = selected }
             .pressScaleEffect(chipInteraction, pressedScale = 0.95f)
             .then(
-                if (useSelectedGlassBubble && bubbleFillBrush != null) {
-                    Modifier
-                        .shadow(
-                            elevation = GlassDefaults.selectedBubbleShadowElevation,
+                when {
+                    canUseClearGlass && backdrop != null && clearTintBrush != null -> {
+                        Modifier
+                            .drawBackdrop(
+                                backdrop = backdrop,
+                                shape = { shape },
+                                highlight = null,
+                                shadow = {
+                                    Shadow(
+                                        radius = GlassDefaults.selectedClearShadowRadius,
+                                        offset = DpOffset(0.dp, GlassDefaults.selectedClearShadowOffsetY),
+                                        color = Color.Black,
+                                        alpha = GlassDefaults.selectedClearShadowAlpha
+                                    )
+                                },
+                                effects = {
+                                    if (useClearVibrancy) {
+                                        vibrancy()
+                                    }
+                                    blur(GlassDefaults.selectedBlurRadius.toPx())
+                                    if (useClearLens) {
+                                        lens(
+                                            refractionHeight = GlassDefaults.selectedRefractionHeight.toPx(),
+                                            refractionAmount = GlassDefaults.selectedRefractionAmount.toPx()
+                                        )
+                                    }
+                                },
+                                onDrawSurface = {
+                                    drawRect(brush = clearTintBrush)
+                                }
+                            )
+                            .border(
+                                width = GlassDefaults.selectedBubbleBorderWidth,
+                                color = Color.White.copy(alpha = clearBorderAlpha),
+                                shape = shape
+                            )
+                    }
+                    useSelectedGlassBubble && bubbleFillBrush != null -> {
+                        Modifier
+                            .shadow(
+                                elevation = GlassDefaults.selectedBubbleShadowElevation,
+                                shape = shape,
+                                ambientColor = bubbleShadowColor,
+                                spotColor = bubbleShadowColor
+                            )
+                            .clip(shape)
+                            .background(brush = bubbleFillBrush, shape = shape)
+                            .border(
+                                width = GlassDefaults.selectedBubbleBorderWidth,
+                                color = Color.White.copy(alpha = GlassDefaults.selectedBubbleBorderAlpha),
+                                shape = shape
+                            )
+                    }
+                    else -> {
+                        Modifier.liquidGlassCard(
                             shape = shape,
-                            ambientColor = bubbleShadowColor,
-                            spotColor = bubbleShadowColor
+                            style = glassStyle,
+                            containerColor = chipBg,
+                            borderWidth = 0.85.dp,
+                            specularStrength = if (selected) 1.0f else 0.85f
                         )
-                        .clip(shape)
-                        .background(brush = bubbleFillBrush, shape = shape)
-                        .border(
-                            width = GlassDefaults.selectedBubbleBorderWidth,
-                            color = Color.White.copy(alpha = GlassDefaults.selectedBubbleBorderAlpha),
-                            shape = shape
-                        )
-                } else {
-                    Modifier.liquidGlassCard(
-                        shape = shape,
-                        style = glassStyle,
-                        containerColor = chipBg,
-                        borderWidth = 0.85.dp,
-                        specularStrength = if (selected) 1.0f else 0.85f
-                    )
+                    }
                 }
             )
             .clickable(

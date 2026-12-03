@@ -111,12 +111,14 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.DpOffset
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.shadow.Shadow
 import com.potrikaghor.ui.util.BengaliUtils
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -808,7 +810,44 @@ fun NavCapsule(
                     )
 
                     val useSelectedGlassBubble = backdrop != null && isSelected
+                    val isDark = colorScheme.background.luminance() < 0.5f
+                    val sdkInt = Build.VERSION.SDK_INT
+                    val useClearGlassBubble = isSelected &&
+                        GlassDefaults.enabled &&
+                        GlassDefaults.selectedClearEnabled &&
+                        sdkInt >= Build.VERSION_CODES.S
+                    val useClearVibrancy = useClearGlassBubble && sdkInt >= Build.VERSION_CODES.TIRAMISU
+                    val useClearLens = useClearVibrancy && GlassDefaults.selectedLensEnabled
+                    val clearTopAlpha = if (isDark) {
+                        GlassDefaults.selectedClearTopAlphaDark
+                    } else {
+                        GlassDefaults.selectedClearTopAlphaLight
+                    }
+                    val clearBottomAlpha = if (isDark) {
+                        GlassDefaults.selectedClearBottomAlphaDark
+                    } else {
+                        GlassDefaults.selectedClearBottomAlphaLight
+                    }
+                    val clearBorderAlpha = if (isDark) {
+                        GlassDefaults.selectedClearBorderAlphaDark
+                    } else {
+                        GlassDefaults.selectedClearBorderAlphaLight
+                    }
+                    val clearTintBrush = if (useSelectedGlassBubble && useClearGlassBubble) {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = clearTopAlpha),
+                                Color.White.copy(alpha = clearBottomAlpha)
+                            )
+                        )
+                    } else {
+                        null
+                    }
                     val pillBorderStroke = when {
+                        useSelectedGlassBubble && useClearGlassBubble -> BorderStroke(
+                            width = GlassDefaults.selectedBubbleBorderWidth,
+                            color = Color.White.copy(alpha = clearBorderAlpha)
+                        )
                         useSelectedGlassBubble -> BorderStroke(
                             width = GlassDefaults.selectedBubbleBorderWidth,
                             color = Color.White.copy(alpha = GlassDefaults.selectedBubbleBorderAlpha)
@@ -825,7 +864,7 @@ fun NavCapsule(
                         else -> null
                     }
                     val bubbleShadowColor = Color.Black.copy(alpha = GlassDefaults.selectedBubbleShadowAlpha)
-                    val bubbleFillBrush = if (useSelectedGlassBubble) {
+                    val bubbleFillBrush = if (useSelectedGlassBubble && !useClearGlassBubble) {
                         Brush.verticalGradient(
                             colors = listOf(
                                 Color.White.copy(alpha = GlassDefaults.selectedBubbleTopAlpha),
@@ -840,15 +879,48 @@ fun NavCapsule(
                         modifier = Modifier
                             .then(if (isSelected) Modifier.weight(1f, fill = false) else Modifier)
                             .then(
-                                if (useSelectedGlassBubble) {
-                                    Modifier.shadow(
-                                        elevation = GlassDefaults.selectedBubbleShadowElevation,
-                                        shape = pillShape,
-                                        ambientColor = bubbleShadowColor,
-                                        spotColor = bubbleShadowColor
-                                    )
-                                } else {
-                                    Modifier
+                                when {
+                                    useClearGlassBubble && backdrop != null && clearTintBrush != null -> {
+                                        Modifier.drawBackdrop(
+                                            backdrop = backdrop,
+                                            shape = { pillShape },
+                                            highlight = null,
+                                            shadow = {
+                                                Shadow(
+                                                    radius = GlassDefaults.selectedClearShadowRadius,
+                                                    offset = DpOffset(0.dp, GlassDefaults.selectedClearShadowOffsetY),
+                                                    color = Color.Black,
+                                                    alpha = GlassDefaults.selectedClearShadowAlpha
+                                                )
+                                            },
+                                            effects = {
+                                                if (useClearVibrancy) {
+                                                    vibrancy()
+                                                }
+                                                blur(GlassDefaults.selectedBlurRadius.toPx())
+                                                if (useClearLens) {
+                                                    lens(
+                                                        refractionHeight = GlassDefaults.selectedRefractionHeight.toPx(),
+                                                        refractionAmount = GlassDefaults.selectedRefractionAmount.toPx()
+                                                    )
+                                                }
+                                            },
+                                            onDrawSurface = {
+                                                drawRect(brush = clearTintBrush)
+                                            }
+                                        )
+                                    }
+                                    useSelectedGlassBubble -> {
+                                        Modifier.shadow(
+                                            elevation = GlassDefaults.selectedBubbleShadowElevation,
+                                            shape = pillShape,
+                                            ambientColor = bubbleShadowColor,
+                                            spotColor = bubbleShadowColor
+                                        )
+                                    }
+                                    else -> {
+                                        Modifier
+                                    }
                                 }
                             )
                             .testTag("nav_tab_$index")
