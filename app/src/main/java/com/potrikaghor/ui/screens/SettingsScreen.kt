@@ -244,12 +244,54 @@ fun SettingsScreen(
                         onSelect = { appRepo.setThemeStyle(it) }
                     )
 
+                    val isDynamicColorActive =
+                        appState.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { appRepo.setDynamicColor(!appState.dynamicColor) }
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 12.dp)
+                            ) {
+                                Text(
+                                    text = "ডাইনামিক ওয়ালপেপার রঙ",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "বর্তমান থিম স্টাইল অক্ষুণ্ণ রেখে ওয়ালপেপারের রঙ ব্যবহার করুন",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = appState.dynamicColor,
+                                onCheckedChange = { appRepo.setDynamicColor(it) },
+                                modifier = Modifier.testTag("dynamic_color_switch")
+                            )
+                        }
+                    }
+
                     Spacer(modifier = Modifier.height(16.dp))
-                    val activeAccentLabel = remember(appState.accent, appState.customAccentArgb) {
-                        if (appState.accent == CUSTOM_ACCENT_INDEX) {
-                            String.format("কাস্টম • #%06X", appState.customAccentArgb and 0xFFFFFF)
-                        } else {
-                            AccentPalettes.getOrElse(appState.accent) { AccentPalettes[0] }.nameBn
+                    val activeAccentLabel = remember(
+                        appState.accent,
+                        appState.customAccentArgb,
+                        isDynamicColorActive
+                    ) {
+                        when {
+                            isDynamicColorActive -> "ডাইনামিক • ওয়ালপেপার"
+                            appState.accent == CUSTOM_ACCENT_INDEX ->
+                                String.format("কাস্টম • #%06X", appState.customAccentArgb and 0xFFFFFF)
+                            else -> AccentPalettes.getOrElse(appState.accent) { AccentPalettes[0] }.nameBn
                         }
                     }
                     Row(
@@ -273,7 +315,7 @@ fun SettingsScreen(
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                     AccentPaletteGrid(
-                        selectedIndex = appState.accent,
+                        selectedIndex = if (isDynamicColorActive) -1 else appState.accent,
                         customAccentColor = Color(appState.customAccentArgb),
                         glassStyle = glassStyle,
                         reducedMotion = reducedMotion,

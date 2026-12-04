@@ -49,6 +49,7 @@ data class AppSettings(
     val themeStyle: String = "amoled", // normal | amoled | sepia
     val accent: Int = 4, // default pink/salmon accent
     val customAccentArgb: Int = DEFAULT_CUSTOM_ACCENT_ARGB,
+    val dynamicColor: Boolean = false,
     val hideAds: Boolean = false,
     val gridView: Boolean = false,
     val readerNight: Boolean = false,
@@ -274,6 +275,7 @@ class AppStateRepository(
         val themeStyle = prefs.getString("theme_style", "amoled") ?: "amoled"
         val accent = prefs.getInt("accent", 4).coerceIn(0, CUSTOM_ACCENT_INDEX)
         val customAccentArgb = prefs.getInt("custom_accent_argb", DEFAULT_CUSTOM_ACCENT_ARGB) or 0xFF000000.toInt()
+        val dynamicColor = prefs.getBoolean("dynamic_color", false)
         val hideAds = prefs.getBoolean("hide_ads", false)
         val gridView = prefs.getBoolean("grid_view", false)
         val readerNight = prefs.getBoolean("reader_night", false)
@@ -339,6 +341,7 @@ class AppStateRepository(
                 themeStyle = themeStyle,
                 accent = accent,
                 customAccentArgb = customAccentArgb,
+                dynamicColor = dynamicColor,
                 hideAds = hideAds,
                 gridView = gridView,
                 readerNight = readerNight,
@@ -722,9 +725,12 @@ class AppStateRepository(
     fun setAccent(accent: Int) {
         val a = accent.coerceIn(0, CUSTOM_ACCENT_INDEX)
         synchronized(stateLock) {
-            _state.value = _state.value.copy(accent = a)
+            _state.value = _state.value.copy(accent = a, dynamicColor = false)
         }
-        prefs.edit().putInt("accent", a).apply()
+        prefs.edit()
+            .putInt("accent", a)
+            .putBoolean("dynamic_color", false)
+            .apply()
     }
 
     fun setCustomAccent(argb: Int) {
@@ -732,13 +738,22 @@ class AppStateRepository(
         synchronized(stateLock) {
             _state.value = _state.value.copy(
                 accent = CUSTOM_ACCENT_INDEX,
-                customAccentArgb = opaqueArgb
+                customAccentArgb = opaqueArgb,
+                dynamicColor = false
             )
         }
         prefs.edit()
             .putInt("accent", CUSTOM_ACCENT_INDEX)
             .putInt("custom_accent_argb", opaqueArgb)
+            .putBoolean("dynamic_color", false)
             .apply()
+    }
+
+    fun setDynamicColor(enabled: Boolean) {
+        synchronized(stateLock) {
+            _state.value = _state.value.copy(dynamicColor = enabled)
+        }
+        prefs.edit().putBoolean("dynamic_color", enabled).apply()
     }
 
     fun setHideAds(hide: Boolean) {
@@ -890,6 +905,7 @@ class AppStateRepository(
                 put("themeStyle", s.themeStyle)
                 put("accent", s.accent)
                 put("customAccentArgb", s.customAccentArgb)
+                put("dynamicColor", s.dynamicColor)
                 put("hideAds", s.hideAds)
                 put("density", s.readingDensity)
                 put("articleFontSize", s.articleFontSize)
@@ -939,6 +955,7 @@ class AppStateRepository(
             val themeStyle = settings?.get("themeStyle")?.jsonPrimitive?.content ?: "amoled"
             val accent = (settings?.get("accent")?.jsonPrimitive?.intOrNull ?: 4).coerceIn(0, CUSTOM_ACCENT_INDEX)
             val customAccentArgb = (settings?.get("customAccentArgb")?.jsonPrimitive?.intOrNull ?: DEFAULT_CUSTOM_ACCENT_ARGB) or 0xFF000000.toInt()
+            val dynamicColor = settings?.get("dynamicColor")?.jsonPrimitive?.booleanOrNull ?: false
             val hideAds = settings?.get("hideAds")?.jsonPrimitive?.booleanOrNull ?: false
             val density = settings?.get("density")?.jsonPrimitive?.content ?: "comfortable"
             val articleFontSize = settings?.get("articleFontSize")?.jsonPrimitive?.intOrNull ?: 18
@@ -961,6 +978,7 @@ class AppStateRepository(
                     themeStyle = themeStyle,
                     accent = accent,
                     customAccentArgb = customAccentArgb,
+                    dynamicColor = dynamicColor,
                     hideAds = hideAds,
                     gridView = grid,
                     readerNight = readerNight,
@@ -990,6 +1008,7 @@ class AppStateRepository(
                 .putString("theme_style", themeStyle)
                 .putInt("accent", accent)
                 .putInt("custom_accent_argb", customAccentArgb)
+                .putBoolean("dynamic_color", dynamicColor)
                 .putBoolean("hide_ads", hideAds)
                 .putBoolean("grid_view", grid)
                 .putBoolean("reader_night", readerNight)

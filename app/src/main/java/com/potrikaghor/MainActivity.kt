@@ -99,6 +99,7 @@ class MainActivity : ComponentActivity() {
                 themeStyle = appState.themeStyle,
                 accentIndex = appState.accent,
                 customAccentColor = ComposeColor(appState.customAccentArgb),
+                dynamicColor = appState.dynamicColor,
                 textScale = appState.textScale
             ) {
                 PotrikaghorApp(

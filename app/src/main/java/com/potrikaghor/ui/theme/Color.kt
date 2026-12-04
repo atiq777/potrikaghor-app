@@ -14,6 +14,7 @@ val BrandTeal = Color(0xFF1A5051)
 val BrandCoral = Color(0xFFFE5941)
 val BrandCream = Color(0xFFFDF2E2)
 
+const val MONO_ACCENT_INDEX = 6
 const val CUSTOM_ACCENT_INDEX = 7
 const val DEFAULT_CUSTOM_ACCENT_ARGB: Int = 0xFFD93848.toInt()
 
@@ -27,7 +28,8 @@ data class AccentQuadrants(
 data class AccentPaletteSpec(
     val nameBn: String,
     val primary: Color,
-    val quadrants: AccentQuadrants
+    val quadrants: AccentQuadrants,
+    val isMono: Boolean = false
 )
 
 val AccentPalettes: List<AccentPaletteSpec> = listOf(
@@ -82,16 +84,6 @@ val AccentPalettes: List<AccentPaletteSpec> = listOf(
         )
     ),
     AccentPaletteSpec(
-        nameBn = "সায়ান",
-        primary = Color(0xFF00838F),
-        quadrants = AccentQuadrants(
-            topLeft = Color(0xFF00434A),
-            topRight = Color(0xFF00838F),
-            bottomLeft = Color(0xFF2CB7C4),
-            bottomRight = Color(0xFF9BE6EC)
-        )
-    ),
-    AccentPaletteSpec(
         nameBn = "সবুজ",
         primary = BrandGreen,
         quadrants = AccentQuadrants(
@@ -100,6 +92,17 @@ val AccentPalettes: List<AccentPaletteSpec> = listOf(
             bottomLeft = Color(0xFF4CA87A),
             bottomRight = Color(0xFFA7E0BE)
         )
+    ),
+    AccentPaletteSpec(
+        nameBn = "মনো",
+        primary = InkColor,
+        quadrants = AccentQuadrants(
+            topLeft = Color(0xFF141819),
+            topRight = Color(0xFF4F565E),
+            bottomLeft = Color(0xFFAEB6BF),
+            bottomRight = Color(0xFFF6F7F9)
+        ),
+        isMono = true
     )
 )
 
@@ -110,13 +113,20 @@ val AccentNames: List<String> = AccentPalettes.map { it.nameBn }
 val CustomAccentQuickPresets: List<Pair<String, Color>> = listOf(
     "ক্রিমসন" to Color(0xFFC62828),
     "রোজ" to Color(0xFFC2185B),
-    "মনো" to Color(0xFF545B63),
+    "সায়ান" to Color(0xFF00838F),
     "গোল্ড" to Color(0xFFC48B14),
     "ইন্ডিগো" to Color(0xFF3949AB),
     "কোরাল" to BrandCoral,
     "মিন্ট" to Color(0xFF1B8A6B),
     "বেরি" to Color(0xFF8E24AA)
 )
+
+fun parseHexColorOrNull(input: String): Int? {
+    val clean = input.trim().removePrefix("#")
+    if (clean.length != 6) return null
+    val rgb = clean.toIntOrNull(16) ?: return null
+    return rgb or 0xFF000000.toInt()
+}
 
 fun deriveAccentQuadrants(primary: Color): AccentQuadrants {
     val hsl = FloatArray(3)
