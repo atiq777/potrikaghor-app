@@ -25,8 +25,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -54,12 +56,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -117,10 +122,11 @@ fun MyPapersScreen(
 ) {
     val appState by appRepo.state.collectAsState()
     val reducedMotion = rememberReducedMotion()
-    var selectedCat by remember { mutableStateOf("all") }
-    var selectedDivision by remember { mutableStateOf("all") }
-    var selectedDistrict by remember { mutableStateOf("all") }
-    var searchQuery by remember { mutableStateOf("") }
+    val stateHolder = appRepo.myPapersStateHolder
+    var selectedCat by remember { mutableStateOf(stateHolder.selectedCat) }
+    var selectedDivision by remember { mutableStateOf(stateHolder.selectedDivision) }
+    var selectedDistrict by remember { mutableStateOf(stateHolder.selectedDistrict) }
+    var searchQuery by remember { mutableStateOf(stateHolder.searchQuery) }
 
     val blockedHosts by BlocklistRepository.blockedHostsFlow.collectAsState()
     val allList = appRepo.allPapers
@@ -238,6 +244,120 @@ fun MyPapersScreen(
         appState.gridView -> "grid"
         else -> "list"
     }
+    val activeFilterKey = remember(
+        selectedCat,
+        selectedDivision,
+        selectedDistrict,
+        searchQuery,
+        appState.onlyShowFavorites
+    ) {
+        stateHolder.filterKey(
+            selectedCat = selectedCat,
+            selectedDivision = selectedDivision,
+            selectedDistrict = selectedDistrict,
+            searchQuery = searchQuery,
+            onlyShowFavorites = appState.onlyShowFavorites
+        )
+    }
+    val listState = remember(activeFilterKey) {
+        val savedPos = stateHolder.getListScrollPosition(activeFilterKey)
+        LazyListState(
+            firstVisibleItemIndex = savedPos.firstVisibleItemIndex,
+            firstVisibleItemScrollOffset = savedPos.firstVisibleItemScrollOffset
+        )
+    }
+    val gridState = remember(activeFilterKey) {
+        val savedPos = stateHolder.getGridScrollPosition(activeFilterKey)
+        LazyGridState(
+            firstVisibleItemIndex = savedPos.firstVisibleItemIndex,
+            firstVisibleItemScrollOffset = savedPos.firstVisibleItemScrollOffset
+        )
+    }
+    val categoryRowState = remember {
+        val savedPos = stateHolder.categoryRowScrollPosition
+        LazyListState(
+            firstVisibleItemIndex = savedPos.firstVisibleItemIndex,
+            firstVisibleItemScrollOffset = savedPos.firstVisibleItemScrollOffset
+        )
+    }
+    val divisionRowState = remember {
+        val savedPos = stateHolder.divisionRowScrollPosition
+        LazyListState(
+            firstVisibleItemIndex = savedPos.firstVisibleItemIndex,
+            firstVisibleItemScrollOffset = savedPos.firstVisibleItemScrollOffset
+        )
+    }
+    var divisionScrollKey by remember { mutableStateOf(selectedDivision) }
+    val districtRowState = remember(divisionScrollKey) {
+        val savedPos = stateHolder.districtRowScrollPosition
+        LazyListState(
+            firstVisibleItemIndex = savedPos.firstVisibleItemIndex,
+            firstVisibleItemScrollOffset = savedPos.firstVisibleItemScrollOffset
+        )
+    }
+
+    fun persistStateBeforeNavigation() {
+        stateHolder.updateFilters(
+            selectedCat = selectedCat,
+            selectedDivision = selectedDivision,
+            selectedDistrict = selectedDistrict,
+            searchQuery = searchQuery
+        )
+        stateHolder.saveCategoryRowScrollPosition(
+            index = categoryRowState.firstVisibleItemIndex,
+            offset = categoryRowState.firstVisibleItemScrollOffset
+        )
+        if (selectedCat == "local") {
+            stateHolder.saveDivisionRowScrollPosition(
+                index = divisionRowState.firstVisibleItemIndex,
+                offset = divisionRowState.firstVisibleItemScrollOffset
+            )
+            stateHolder.saveDistrictRowScrollPosition(
+                index = districtRowState.firstVisibleItemIndex,
+                offset = districtRowState.firstVisibleItemScrollOffset
+            )
+        }
+        if (bodyState == "grid") {
+            stateHolder.saveGridScrollPosition(
+                filterKey = activeFilterKey,
+                index = gridState.firstVisibleItemIndex,
+                offset = gridState.firstVisibleItemScrollOffset
+            )
+        } else if (bodyState == "list") {
+            stateHolder.saveListScrollPosition(
+                filterKey = activeFilterKey,
+                index = listState.firstVisibleItemIndex,
+                offset = listState.firstVisibleItemScrollOffset
+            )
+        }
+    }
+
+    DisposableEffect(categoryRowState) {
+        onDispose {
+            stateHolder.updateFilters(
+                selectedCat = selectedCat,
+                selectedDivision = selectedDivision,
+                selectedDistrict = selectedDistrict,
+                searchQuery = searchQuery
+            )
+            stateHolder.saveCategoryRowScrollPosition(
+                index = categoryRowState.firstVisibleItemIndex,
+                offset = categoryRowState.firstVisibleItemScrollOffset
+            )
+        }
+    }
+
+    LaunchedEffect(categoryRowState) {
+        snapshotFlow { categoryRowState.isScrollInProgress }
+            .collect { inProgress ->
+                if (!inProgress) {
+                    stateHolder.saveCategoryRowScrollPosition(
+                        index = categoryRowState.firstVisibleItemIndex,
+                        offset = categoryRowState.firstVisibleItemScrollOffset
+                    )
+                }
+            }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Layer 1 (Full-bleed scrolling content): recorded as the shared LayerBackdrop source
@@ -283,14 +403,45 @@ fun MyPapersScreen(
                                 selectedDivision = "all"
                                 selectedDistrict = "all"
                                 searchQuery = ""
+                                divisionScrollKey = "all"
+                                stateHolder.updateFilters(
+                                    selectedCat = "all",
+                                    selectedDivision = "all",
+                                    selectedDistrict = "all",
+                                    searchQuery = ""
+                                )
+                                stateHolder.saveDivisionRowScrollPosition(0, 0)
+                                stateHolder.saveDistrictRowScrollPosition(0, 0)
                                 appRepo.setOnlyShowFavorites(false)
                             },
                             modifier = Modifier.padding(top = headerHeightDp)
                         )
                     }
                     "grid" -> {
+                        DisposableEffect(activeFilterKey, gridState) {
+                            onDispose {
+                                stateHolder.saveGridScrollPosition(
+                                    filterKey = activeFilterKey,
+                                    index = gridState.firstVisibleItemIndex,
+                                    offset = gridState.firstVisibleItemScrollOffset
+                                )
+                            }
+                        }
+                        LaunchedEffect(activeFilterKey, gridState) {
+                            snapshotFlow { gridState.isScrollInProgress }
+                                .collect { inProgress ->
+                                    if (!inProgress) {
+                                        stateHolder.saveGridScrollPosition(
+                                            filterKey = activeFilterKey,
+                                            index = gridState.firstVisibleItemIndex,
+                                            offset = gridState.firstVisibleItemScrollOffset
+                                        )
+                                    }
+                                }
+                        }
                         LazyVerticalGrid(
                             modifier = Modifier.fillMaxSize(),
+                            state = gridState,
                             columns = GridCells.Fixed(2),
                             contentPadding = PaddingValues(
                                 start = 14.dp,
@@ -307,6 +458,7 @@ fun MyPapersScreen(
                                     isFav = appState.favs.contains(paper.url),
                                     onToggleFav = { appRepo.toggleFav(paper.url) },
                                     onOpen = {
+                                        persistStateBeforeNavigation()
                                         appRepo.addRecent(paper.url)
                                         onOpenReader(paper, paper.openUrl)
                                     },
@@ -316,8 +468,30 @@ fun MyPapersScreen(
                         }
                     }
                     else -> {
+                        DisposableEffect(activeFilterKey, listState) {
+                            onDispose {
+                                stateHolder.saveListScrollPosition(
+                                    filterKey = activeFilterKey,
+                                    index = listState.firstVisibleItemIndex,
+                                    offset = listState.firstVisibleItemScrollOffset
+                                )
+                            }
+                        }
+                        LaunchedEffect(activeFilterKey, listState) {
+                            snapshotFlow { listState.isScrollInProgress }
+                                .collect { inProgress ->
+                                    if (!inProgress) {
+                                        stateHolder.saveListScrollPosition(
+                                            filterKey = activeFilterKey,
+                                            index = listState.firstVisibleItemIndex,
+                                            offset = listState.firstVisibleItemScrollOffset
+                                        )
+                                    }
+                                }
+                        }
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
+                            state = listState,
                             contentPadding = PaddingValues(
                                 bottom = 82.dp,
                                 top = headerHeightDp + 4.dp
@@ -329,6 +503,7 @@ fun MyPapersScreen(
                                     isFav = appState.favs.contains(paper.url),
                                     onToggleFav = { appRepo.toggleFav(paper.url) },
                                     onOpen = {
+                                        persistStateBeforeNavigation()
                                         appRepo.addRecent(paper.url)
                                         onOpenReader(paper, paper.openUrl)
                                     },
@@ -434,7 +609,10 @@ fun MyPapersScreen(
             // Search Bar
             OutlinedTextField(
                 value = searchQuery,
-                onValueChange = { searchQuery = it },
+                onValueChange = {
+                    searchQuery = it
+                    stateHolder.updateFilters(searchQuery = it)
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 4.dp),
@@ -442,7 +620,10 @@ fun MyPapersScreen(
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
+                        IconButton(onClick = {
+                            searchQuery = ""
+                            stateHolder.updateFilters(searchQuery = "")
+                        }) {
                             Icon(Icons.Filled.Clear, contentDescription = "মুছুন")
                         }
                     }
@@ -506,6 +687,7 @@ fun MyPapersScreen(
                                         interactionSource = recentInteraction,
                                         indication = LocalIndication.current
                                     ) {
+                                        persistStateBeforeNavigation()
                                         appRepo.addRecent(recentPaper.url)
                                         onOpenReader(recentPaper, recentPaper.openUrl)
                                     },
@@ -540,6 +722,7 @@ fun MyPapersScreen(
             ) + PapersData.categories.drop(1).map { Pair(it.id, it.label) }
 
             LazyRow(
+                state = categoryRowState,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
@@ -553,7 +736,19 @@ fun MyPapersScreen(
                             if (id != "local") {
                                 selectedDivision = "all"
                                 selectedDistrict = "all"
+                                divisionScrollKey = "all"
+                                stateHolder.saveDivisionRowScrollPosition(0, 0)
+                                stateHolder.saveDistrictRowScrollPosition(0, 0)
                             }
+                            stateHolder.updateFilters(
+                                selectedCat = id,
+                                selectedDivision = selectedDivision,
+                                selectedDistrict = selectedDistrict
+                            )
+                            stateHolder.saveCategoryRowScrollPosition(
+                                index = categoryRowState.firstVisibleItemIndex,
+                                offset = categoryRowState.firstVisibleItemScrollOffset
+                            )
                         },
                         shape = CircleShape,
                         fontSize = 12.5.sp,
@@ -567,6 +762,26 @@ fun MyPapersScreen(
 
             // Division & District Filter Rows (shown when Local category is selected)
             if (selectedCat == "local") {
+                DisposableEffect(divisionRowState) {
+                    onDispose {
+                        stateHolder.saveDivisionRowScrollPosition(
+                            index = divisionRowState.firstVisibleItemIndex,
+                            offset = divisionRowState.firstVisibleItemScrollOffset
+                        )
+                    }
+                }
+                LaunchedEffect(divisionRowState) {
+                    snapshotFlow { divisionRowState.isScrollInProgress }
+                        .collect { inProgress ->
+                            if (!inProgress) {
+                                stateHolder.saveDivisionRowScrollPosition(
+                                    index = divisionRowState.firstVisibleItemIndex,
+                                    offset = divisionRowState.firstVisibleItemScrollOffset
+                                )
+                            }
+                        }
+                }
+
                 val divisions = listOf(
                     "all" to "সব বিভাগ",
                     "Dhaka" to "ঢাকা",
@@ -579,6 +794,7 @@ fun MyPapersScreen(
                     "Mymensingh" to "ময়মনসিংহ"
                 )
                 LazyRow(
+                    state = divisionRowState,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 3.dp),
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
@@ -587,8 +803,20 @@ fun MyPapersScreen(
                             label = divLabel,
                             selected = selectedDivision == divId,
                             onClick = {
+                                if (selectedDivision != divId) {
+                                    stateHolder.saveDistrictRowScrollPosition(0, 0)
+                                    divisionScrollKey = divId
+                                }
                                 selectedDivision = divId
                                 selectedDistrict = "all"
+                                stateHolder.updateFilters(
+                                    selectedDivision = divId,
+                                    selectedDistrict = "all"
+                                )
+                                stateHolder.saveDivisionRowScrollPosition(
+                                    index = divisionRowState.firstVisibleItemIndex,
+                                    offset = divisionRowState.firstVisibleItemScrollOffset
+                                )
                             },
                             shape = CircleShape,
                             fontSize = 11.5.sp,
@@ -610,10 +838,30 @@ fun MyPapersScreen(
                         .toList()
                 }
                 if (availableDistricts.isNotEmpty()) {
+                    DisposableEffect(districtRowState) {
+                        onDispose {
+                            stateHolder.saveDistrictRowScrollPosition(
+                                index = districtRowState.firstVisibleItemIndex,
+                                offset = districtRowState.firstVisibleItemScrollOffset
+                            )
+                        }
+                    }
+                    LaunchedEffect(districtRowState) {
+                        snapshotFlow { districtRowState.isScrollInProgress }
+                            .collect { inProgress ->
+                                if (!inProgress) {
+                                    stateHolder.saveDistrictRowScrollPosition(
+                                        index = districtRowState.firstVisibleItemIndex,
+                                        offset = districtRowState.firstVisibleItemScrollOffset
+                                    )
+                                }
+                            }
+                    }
                     val districtChips = remember(availableDistricts) {
                         listOf("all" to "সব জেলা") + availableDistricts.map { it to (DISTRICT_LABELS_BN[it] ?: it) }
                     }
                     LazyRow(
+                        state = districtRowState,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 3.dp),
                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
@@ -621,7 +869,14 @@ fun MyPapersScreen(
                             LiquidGlassFilterChip(
                                 label = distLabel,
                                 selected = selectedDistrict == distId,
-                                onClick = { selectedDistrict = distId },
+                                onClick = {
+                                    selectedDistrict = distId
+                                    stateHolder.updateFilters(selectedDistrict = distId)
+                                    stateHolder.saveDistrictRowScrollPosition(
+                                        index = districtRowState.firstVisibleItemIndex,
+                                        offset = districtRowState.firstVisibleItemScrollOffset
+                                    )
+                                },
                                 shape = CircleShape,
                                 fontSize = 11.5.sp,
                                 reducedMotion = reducedMotion,

@@ -71,6 +71,100 @@ data class AppSettings(
     val searchHistory: List<String> = emptyList()
 )
 
+data class MyPapersScrollPosition(
+    val firstVisibleItemIndex: Int = 0,
+    val firstVisibleItemScrollOffset: Int = 0
+)
+
+class MyPapersPersistentStateHolder {
+    @Volatile
+    var selectedCat: String = "all"
+    @Volatile
+    var selectedDivision: String = "all"
+    @Volatile
+    var selectedDistrict: String = "all"
+    @Volatile
+    var searchQuery: String = ""
+    @Volatile
+    var categoryRowScrollPosition: MyPapersScrollPosition = MyPapersScrollPosition()
+    @Volatile
+    var divisionRowScrollPosition: MyPapersScrollPosition = MyPapersScrollPosition()
+    @Volatile
+    var districtRowScrollPosition: MyPapersScrollPosition = MyPapersScrollPosition()
+
+    private val listScrollPositionsByKey = ConcurrentHashMap<String, MyPapersScrollPosition>()
+    private val gridScrollPositionsByKey = ConcurrentHashMap<String, MyPapersScrollPosition>()
+
+    fun filterKey(
+        selectedCat: String,
+        selectedDivision: String,
+        selectedDistrict: String,
+        searchQuery: String,
+        onlyShowFavorites: Boolean
+    ): String {
+        val normCat = selectedCat.trim().ifEmpty { "all" }
+        val normDiv = if (normCat == "local") selectedDivision.trim().ifEmpty { "all" } else "all"
+        val normDist = if (normCat == "local") selectedDistrict.trim().ifEmpty { "all" } else "all"
+        val normQuery = searchQuery.trim()
+        return "cat=$normCat|div=$normDiv|dist=$normDist|q=$normQuery|favOnly=$onlyShowFavorites"
+    }
+
+    fun updateFilters(
+        selectedCat: String = this.selectedCat,
+        selectedDivision: String = this.selectedDivision,
+        selectedDistrict: String = this.selectedDistrict,
+        searchQuery: String = this.searchQuery
+    ) {
+        this.selectedCat = selectedCat
+        this.selectedDivision = selectedDivision
+        this.selectedDistrict = selectedDistrict
+        this.searchQuery = searchQuery
+    }
+
+    fun getListScrollPosition(filterKey: String): MyPapersScrollPosition {
+        return listScrollPositionsByKey[filterKey] ?: MyPapersScrollPosition()
+    }
+
+    fun saveListScrollPosition(filterKey: String, index: Int, offset: Int) {
+        listScrollPositionsByKey[filterKey] = MyPapersScrollPosition(
+            firstVisibleItemIndex = index.coerceAtLeast(0),
+            firstVisibleItemScrollOffset = offset.coerceAtLeast(0)
+        )
+    }
+
+    fun getGridScrollPosition(filterKey: String): MyPapersScrollPosition {
+        return gridScrollPositionsByKey[filterKey] ?: MyPapersScrollPosition()
+    }
+
+    fun saveGridScrollPosition(filterKey: String, index: Int, offset: Int) {
+        gridScrollPositionsByKey[filterKey] = MyPapersScrollPosition(
+            firstVisibleItemIndex = index.coerceAtLeast(0),
+            firstVisibleItemScrollOffset = offset.coerceAtLeast(0)
+        )
+    }
+
+    fun saveCategoryRowScrollPosition(index: Int, offset: Int) {
+        categoryRowScrollPosition = MyPapersScrollPosition(
+            firstVisibleItemIndex = index.coerceAtLeast(0),
+            firstVisibleItemScrollOffset = offset.coerceAtLeast(0)
+        )
+    }
+
+    fun saveDivisionRowScrollPosition(index: Int, offset: Int) {
+        divisionRowScrollPosition = MyPapersScrollPosition(
+            firstVisibleItemIndex = index.coerceAtLeast(0),
+            firstVisibleItemScrollOffset = offset.coerceAtLeast(0)
+        )
+    }
+
+    fun saveDistrictRowScrollPosition(index: Int, offset: Int) {
+        districtRowScrollPosition = MyPapersScrollPosition(
+            firstVisibleItemIndex = index.coerceAtLeast(0),
+            firstVisibleItemScrollOffset = offset.coerceAtLeast(0)
+        )
+    }
+}
+
 class AppStateRepository(
     private val prefs: SharedPreferences,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
@@ -98,6 +192,8 @@ class AppStateRepository(
 
     private val _isReady = MutableStateFlow(false)
     val isReady: StateFlow<Boolean> = _isReady.asStateFlow()
+
+    val myPapersStateHolder = MyPapersPersistentStateHolder()
 
     init {
         loadFromPrefs()
