@@ -36,13 +36,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddLocationAlt
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -72,8 +76,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -95,9 +101,15 @@ import com.potrikaghor.data.AppStateRepository
 import com.potrikaghor.data.BlocklistRepository
 import com.potrikaghor.data.DirectoryRepository
 import com.potrikaghor.data.PapersData
+import com.potrikaghor.model.BangladeshDistrictLabelsBn
+import com.potrikaghor.model.BangladeshDivisionLabelsBn
 import com.potrikaghor.model.Paper
+import com.potrikaghor.model.PinnedLocalArea
+import com.potrikaghor.model.pinnedAreaFromDistrict
+import com.potrikaghor.model.pinnedAreaFromDivision
 import com.potrikaghor.ui.components.EmptyState
 import com.potrikaghor.ui.components.GlassTopPanel
+import com.potrikaghor.ui.components.LocalAreaPickerDialog
 import com.potrikaghor.ui.components.MotionTokens
 import com.potrikaghor.ui.components.PaperAvatar
 import com.potrikaghor.ui.components.liquidGlassAmbientBackdrop
@@ -127,6 +139,14 @@ fun MyPapersScreen(
     var selectedDivision by remember { mutableStateOf(stateHolder.selectedDivision) }
     var selectedDistrict by remember { mutableStateOf(stateHolder.selectedDistrict) }
     var searchQuery by remember { mutableStateOf(stateHolder.searchQuery) }
+    var showLocalAreaPicker by remember { mutableStateOf(false) }
+
+    val allPinnedAreas = remember(appState.primaryPinnedArea, appState.secondaryPinnedAreas) {
+        appState.allPinnedAreas()
+    }
+    val activePinnedArea = remember(allPinnedAreas, appState.activeLocalAreaId) {
+        appState.activePinnedLocalArea()
+    }
 
     val blockedHosts by BlocklistRepository.blockedHostsFlow.collectAsState()
     val allList = appRepo.allPapers
@@ -330,6 +350,47 @@ fun MyPapersScreen(
                 offset = listState.firstVisibleItemScrollOffset
             )
         }
+    }
+
+    fun isPinnedAreaMatched(area: PinnedLocalArea): Boolean {
+        if (selectedCat != "local") return false
+        val dist = area.district?.takeIf { it.isNotBlank() }
+        val div = area.division?.takeIf { it.isNotBlank() }
+        return when {
+            dist != null -> selectedDistrict == dist
+            div != null -> selectedDivision == div && selectedDistrict == "all"
+            else -> selectedDivision == "all" && selectedDistrict == "all" &&
+                searchQuery.trim().equals(area.labelBn.trim(), ignoreCase = true)
+        }
+    }
+
+    fun applyPinnedAreaFilter(area: PinnedLocalArea) {
+        val resolvedDiv = area.division?.takeIf { it.isNotBlank() }
+            ?: area.district?.let { DirectoryRepository.divisionForDistrict(it) }
+            ?: "all"
+        val resolvedDist = area.district?.takeIf { it.isNotBlank() } ?: "all"
+        val isCustomWithoutGeo = area.division.isNullOrBlank() && area.district.isNullOrBlank()
+        val nextQuery = if (isCustomWithoutGeo) area.labelBn else ""
+
+        if (selectedDivision != resolvedDiv) {
+            stateHolder.saveDistrictRowScrollPosition(0, 0)
+            divisionScrollKey = resolvedDiv
+        }
+        selectedCat = "local"
+        selectedDivision = resolvedDiv
+        selectedDistrict = resolvedDist
+        searchQuery = nextQuery
+        stateHolder.updateFilters(
+            selectedCat = "local",
+            selectedDivision = resolvedDiv,
+            selectedDistrict = resolvedDist,
+            searchQuery = nextQuery
+        )
+        stateHolder.saveCategoryRowScrollPosition(
+            index = categoryRowState.firstVisibleItemIndex,
+            offset = categoryRowState.firstVisibleItemScrollOffset
+        )
+        appRepo.setLocalAreaFilter(enabled = true, areaId = area.id)
     }
 
     DisposableEffect(categoryRowState) {
@@ -720,13 +781,72 @@ fun MyPapersScreen(
                 Pair("fav", "প্রিয় (${BengaliUtils.bnDigits(appState.favs.size)})"),
                 Pair("mine", "নিজের যোগ করা (${BengaliUtils.bnDigits(appState.customPapers.size)})")
             ) + PapersData.categories.drop(1).map { Pair(it.id, it.label) }
+            val myAreaChipLabel = if (activePinnedArea != null) {
+                "আমার এলাকা • ${activePinnedArea.labelBn}"
+            } else {
+                "আমার এলাকা"
+            }
+            val myAreaChipSelected = activePinnedArea != null && isPinnedAreaMatched(activePinnedArea)
 
             LazyRow(
                 state = categoryRowState,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                items(availableCategories, key = { it.first }) { (id, label) ->
+                item(key = "all") {
+                    LiquidGlassFilterChip(
+                        label = "সব",
+                        selected = selectedCat == "all",
+                        onClick = {
+                            selectedCat = "all"
+                            selectedDivision = "all"
+                            selectedDistrict = "all"
+                            divisionScrollKey = "all"
+                            stateHolder.saveDivisionRowScrollPosition(0, 0)
+                            stateHolder.saveDistrictRowScrollPosition(0, 0)
+                            stateHolder.updateFilters(
+                                selectedCat = "all",
+                                selectedDivision = "all",
+                                selectedDistrict = "all"
+                            )
+                            stateHolder.saveCategoryRowScrollPosition(
+                                index = categoryRowState.firstVisibleItemIndex,
+                                offset = categoryRowState.firstVisibleItemScrollOffset
+                            )
+                        },
+                        shape = CircleShape,
+                        fontSize = 12.5.sp,
+                        reducedMotion = reducedMotion,
+                        glassStyle = glassStyle,
+                        useGlassBubble = useGlassBubble,
+                        backdrop = backdrop
+                    )
+                }
+
+                item(key = "__my_local_area__") {
+                    LiquidGlassFilterChip(
+                        label = myAreaChipLabel,
+                        selected = myAreaChipSelected,
+                        leadingIcon = if (activePinnedArea != null) Icons.Filled.PushPin else Icons.Filled.LocationOn,
+                        onClick = {
+                            val target = activePinnedArea
+                            if (target == null || myAreaChipSelected) {
+                                showLocalAreaPicker = true
+                            } else {
+                                applyPinnedAreaFilter(target)
+                            }
+                        },
+                        shape = CircleShape,
+                        fontSize = 12.5.sp,
+                        reducedMotion = reducedMotion,
+                        glassStyle = glassStyle,
+                        useGlassBubble = useGlassBubble,
+                        backdrop = backdrop,
+                        modifier = Modifier.testTag("mypapers_chip_my_local_area")
+                    )
+                }
+
+                items(availableCategories.drop(1), key = { it.first }) { (id, label) ->
                     val isSelected = selectedCat == id
                     LiquidGlassFilterChip(
                         label = label,
@@ -762,6 +882,91 @@ fun MyPapersScreen(
 
             // Division & District Filter Rows (shown when Local category is selected)
             if (selectedCat == "local") {
+                // Pinned Local Areas + Quick Pin/Unpin row surfaced at top of division/district selection
+                val currentSelectionArea = remember(selectedDivision, selectedDistrict) {
+                    when {
+                        selectedDistrict != "all" -> {
+                            val parentDiv = DirectoryRepository.divisionForDistrict(selectedDistrict)
+                                ?: selectedDivision.takeIf { it != "all" }
+                            pinnedAreaFromDistrict(selectedDistrict, parentDiv)
+                        }
+                        selectedDivision != "all" -> pinnedAreaFromDivision(selectedDivision)
+                        else -> null
+                    }
+                }
+                LazyRow(
+                    modifier = Modifier.testTag("mypapers_pinned_areas_row"),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    items(allPinnedAreas, key = { "pinned_${it.id}" }) { area ->
+                        val isPrimary = area.id == appState.primaryPinnedArea?.id
+                        val matched = isPinnedAreaMatched(area)
+                        LiquidGlassFilterChip(
+                            label = if (isPrimary) "${area.labelBn} (প্রধান)" else area.labelBn,
+                            selected = matched,
+                            leadingIcon = Icons.Filled.PushPin,
+                            onClick = { applyPinnedAreaFilter(area) },
+                            shape = CircleShape,
+                            fontSize = 11.5.sp,
+                            reducedMotion = reducedMotion,
+                            glassStyle = glassStyle,
+                            useGlassBubble = useGlassBubble,
+                            backdrop = backdrop,
+                            modifier = Modifier.testTag("mypapers_pinned_area_${area.id}")
+                        )
+                    }
+
+                    if (currentSelectionArea != null) {
+                        val isAlreadyPinned = appState.isAreaPinned(currentSelectionArea.id)
+                        item(key = "quick_pin_${currentSelectionArea.id}") {
+                            LiquidGlassFilterChip(
+                                label = if (isAlreadyPinned) {
+                                    "${currentSelectionArea.labelBn} আনপিন"
+                                } else {
+                                    "${currentSelectionArea.labelBn} পিন করুন"
+                                },
+                                selected = false,
+                                leadingIcon = if (isAlreadyPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                onClick = {
+                                    if (isAlreadyPinned) {
+                                        appRepo.unpinLocalArea(currentSelectionArea.id)
+                                    } else {
+                                        appRepo.pinLocalArea(
+                                            area = currentSelectionArea,
+                                            makePrimary = true,
+                                            activateFilter = true
+                                        )
+                                    }
+                                },
+                                shape = CircleShape,
+                                fontSize = 11.5.sp,
+                                reducedMotion = reducedMotion,
+                                glassStyle = glassStyle,
+                                useGlassBubble = false,
+                                backdrop = backdrop,
+                                modifier = Modifier.testTag("mypapers_quick_pin_toggle")
+                            )
+                        }
+                    }
+
+                    item(key = "open_local_area_picker") {
+                        LiquidGlassFilterChip(
+                            label = if (allPinnedAreas.isEmpty()) "আমার এলাকা পিন করুন" else "এলাকা বাছাই",
+                            selected = false,
+                            leadingIcon = Icons.Filled.AddLocationAlt,
+                            onClick = { showLocalAreaPicker = true },
+                            shape = CircleShape,
+                            fontSize = 11.5.sp,
+                            reducedMotion = reducedMotion,
+                            glassStyle = glassStyle,
+                            useGlassBubble = false,
+                            backdrop = backdrop,
+                            modifier = Modifier.testTag("mypapers_open_area_picker")
+                        )
+                    }
+                }
+
                 DisposableEffect(divisionRowState) {
                     onDispose {
                         stateHolder.saveDivisionRowScrollPosition(
@@ -834,7 +1039,7 @@ fun MyPapersScreen(
                         .filter { !it.district.isNullOrBlank() && (selectedDivision == "all" || it.division == selectedDivision) }
                         .mapNotNull { it.district }
                         .distinct()
-                        .sortedBy { DISTRICT_LABELS_BN[it] ?: it }
+                        .sortedBy { BangladeshDistrictLabelsBn[it] ?: it }
                         .toList()
                 }
                 if (availableDistricts.isNotEmpty()) {
@@ -858,7 +1063,9 @@ fun MyPapersScreen(
                             }
                     }
                     val districtChips = remember(availableDistricts) {
-                        listOf("all" to "সব জেলা") + availableDistricts.map { it to (DISTRICT_LABELS_BN[it] ?: it) }
+                        listOf("all" to "সব জেলা") + availableDistricts.map {
+                            it to (BangladeshDistrictLabelsBn[it] ?: it)
+                        }
                     }
                     LazyRow(
                         state = districtRowState,
@@ -929,6 +1136,32 @@ fun MyPapersScreen(
                 Text("পত্রিকা যোগ করুন", fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
         }
+
+        if (showLocalAreaPicker) {
+            LocalAreaPickerDialog(
+                pinnedAreas = allPinnedAreas,
+                primaryAreaId = appState.primaryPinnedArea?.id,
+                activeAreaId = activePinnedArea?.id,
+                initialDivisionFilter = selectedDivision,
+                glassStyle = glassStyle,
+                onSelectAndPinArea = { area ->
+                    appRepo.pinLocalArea(area, makePrimary = true, activateFilter = true)
+                    applyPinnedAreaFilter(area)
+                    showLocalAreaPicker = false
+                },
+                onTogglePinSecondary = { area ->
+                    if (appState.isAreaPinned(area.id)) {
+                        appRepo.unpinLocalArea(area.id)
+                    } else {
+                        appRepo.pinLocalArea(area, makePrimary = false, activateFilter = false)
+                    }
+                },
+                onUnpinArea = { areaId ->
+                    appRepo.unpinLocalArea(areaId)
+                },
+                onDismiss = { showLocalAreaPicker = false }
+            )
+        }
     }
 }
 
@@ -937,6 +1170,8 @@ private fun LiquidGlassFilterChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leadingIcon: ImageVector? = null,
     shape: Shape = CircleShape,
     fontSize: TextUnit,
     reducedMotion: Boolean,
@@ -1016,7 +1251,7 @@ private fun LiquidGlassFilterChip(
     }
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .heightIn(min = 36.dp)
             .semantics { this.selected = selected }
             .pressScaleEffect(chipInteraction, pressedScale = 0.95f)
@@ -1094,14 +1329,25 @@ private fun LiquidGlassFilterChip(
             .padding(horizontal = 13.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = label,
-            fontSize = fontSize,
-            color = chipText,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (leadingIcon != null) {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = chipText,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+            }
+            Text(
+                text = label,
+                fontSize = fontSize,
+                color = chipText,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -1336,74 +1582,6 @@ fun MyPaperGridItem(
     }
 }
 
-private val DISTRICT_LABELS_BN = mapOf(
-    "Bagerhat" to "বাগেরহাট",
-    "Bandarban" to "বান্দরবান",
-    "Barisal" to "বরিশাল",
-    "Bhola" to "ভোলা",
-    "Bogra" to "বগুড়া",
-    "Brahmanbaria" to "ব্রাহ্মণবাড়িয়া",
-    "Chandpur" to "চাঁদপুর",
-    "Chapainawabganj" to "চাঁপাইনবাবগঞ্জ",
-    "Chittagong" to "চট্টগ্রাম",
-    "Chuadanga" to "চুয়াডাঙ্গা",
-    "Comilla" to "কুমিল্লা",
-    "Cox's Bazar" to "কক্সবাজার",
-    "Dhaka" to "ঢাকা",
-    "Dinajpur" to "দিনাজপুর",
-    "Feni" to "ফেনী",
-    "Gaibandha" to "গাইবান্ধা",
-    "Gazipur" to "গাজীপুর",
-    "Gopalganj" to "গোপালগঞ্জ",
-    "Habiganj" to "হবিগঞ্জ",
-    "Jamalpur" to "জামালপুর",
-    "Jessore" to "যশোর",
-    "Jhenaidah" to "ঝিনাইদহ",
-    "Khulna" to "খুলনা",
-    "Kishoreganj" to "কিশোরগঞ্জ",
-    "Kurigram" to "কুড়িগ্রাম",
-    "Kushtia" to "কুষ্টিয়া",
-    "Lakshmipur" to "লক্ষ্মীপুর",
-    "Lalmonirhat" to "লালমনিরহাট",
-    "Magura" to "মাগুরা",
-    "Meherpur" to "মেহেরপুর",
-    "Moulvibazar" to "মৌলভীবাজার",
-    "Munshiganj" to "মুন্সিগঞ্জ",
-    "Mymensingh" to "ময়মনসিংহ",
-    "Naogaon" to "নওগাঁ",
-    "Narail" to "নড়াইল",
-    "Narayanganj" to "নারায়ণগঞ্জ",
-    "Narsingdi" to "নরসিংদী",
-    "Natore" to "নাটোর",
-    "Netrokona" to "নেত্রকোণা",
-    "Nilphamari" to "নীলফামারী",
-    "Pabna" to "পাবনা",
-    "Panchagarh" to "পঞ্চগড়",
-    "Patuakhali" to "পটুয়াখালী",
-    "Pirojpur" to "পিরোজপুর",
-    "Rajshahi" to "রাজশাহী",
-    "Rangamati" to "রাঙ্গামাটি",
-    "Rangpur" to "রংপুর",
-    "Satkhira" to "সাতক্ষীরা",
-    "Shariatpur" to "শরীয়তপুর",
-    "Sherpur" to "শেরপুর",
-    "Sirajganj" to "সিরাজগঞ্জ",
-    "Sunamganj" to "সুনামগঞ্জ",
-    "Sylhet" to "সিলেট",
-    "Tangail" to "টাঙ্গাইল"
-)
-
-private val DIVISION_LABELS_BN = mapOf(
-    "Dhaka" to "ঢাকা",
-    "Chittagong" to "চট্টগ্রাম",
-    "Rajshahi" to "রাজশাহী",
-    "Khulna" to "খুলনা",
-    "Barisal" to "বরিশাল",
-    "Sylhet" to "সিলেট",
-    "Rangpur" to "রংপুর",
-    "Mymensingh" to "ময়মনসিংহ"
-)
-
 private fun normalizeLookupUrl(url: String): String =
     url.trim().trimEnd('/').lowercase()
         .replace("http://", "https://")
@@ -1433,8 +1611,8 @@ private fun matchesBilingualPaperSearch(
     val fixLower = (paper.fix ?: "").lowercase()
     val divLower = (division ?: "").lowercase()
     val distLower = (district ?: "").lowercase()
-    val divBnLower = (division?.let { DIVISION_LABELS_BN[it] } ?: "").lowercase()
-    val distBnLower = (district?.let { DISTRICT_LABELS_BN[it] } ?: "").lowercase()
+    val divBnLower = (division?.let { BangladeshDivisionLabelsBn[it] } ?: "").lowercase()
+    val distBnLower = (district?.let { BangladeshDistrictLabelsBn[it] } ?: "").lowercase()
 
     if (bnLower.contains(q) ||
         enLower.contains(q) ||

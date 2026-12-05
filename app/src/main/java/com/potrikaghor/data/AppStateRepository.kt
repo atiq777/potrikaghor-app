@@ -8,6 +8,7 @@ import com.potrikaghor.model.HomeCategoryPref
 import com.potrikaghor.model.HomeFeedMode
 import com.potrikaghor.model.NewsItem
 import com.potrikaghor.model.Paper
+import com.potrikaghor.model.PinnedLocalArea
 import com.potrikaghor.model.ReadHistoryItem
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -69,8 +70,45 @@ data class AppSettings(
     val preferCleanReader: Boolean = true,
     val homeFeedMode: HomeFeedMode = HomeFeedMode.TOP_STORIES,
     val unreadFirst: Boolean = false,
-    val searchHistory: List<String> = emptyList()
-)
+    val searchHistory: List<String> = emptyList(),
+    val primaryPinnedArea: PinnedLocalArea? = null,
+    val secondaryPinnedAreas: List<PinnedLocalArea> = emptyList(),
+    val localAreaFilterEnabled: Boolean = false,
+    val activeLocalAreaId: String? = null
+) {
+    fun allPinnedAreas(): List<PinnedLocalArea> {
+        val seen = LinkedHashSet<String>()
+        val result = ArrayList<PinnedLocalArea>(1 + secondaryPinnedAreas.size)
+        primaryPinnedArea?.let { primary ->
+            if (seen.add(primary.id)) {
+                result.add(primary)
+            }
+        }
+        for (secondary in secondaryPinnedAreas) {
+            if (seen.add(secondary.id)) {
+                result.add(secondary)
+            }
+        }
+        return result
+    }
+
+    fun activePinnedLocalArea(): PinnedLocalArea? {
+        val all = allPinnedAreas()
+        if (all.isEmpty()) return null
+        val targetId = activeLocalAreaId?.trim().orEmpty()
+        return if (targetId.isNotEmpty()) {
+            all.firstOrNull { it.id == targetId } ?: all.first()
+        } else {
+            all.first()
+        }
+    }
+
+    fun isAreaPinned(areaId: String?): Boolean {
+        val cleanId = areaId?.trim().orEmpty()
+        if (cleanId.isEmpty()) return false
+        return allPinnedAreas().any { it.id == cleanId }
+    }
+}
 
 data class MyPapersScrollPosition(
     val firstVisibleItemIndex: Int = 0,
@@ -165,6 +203,8 @@ class MyPapersPersistentStateHolder {
         )
     }
 }
+
+private const val MAX_SECONDARY_PINNED_AREAS = 4
 
 class AppStateRepository(
     private val prefs: SharedPreferences,
@@ -326,6 +366,42 @@ class AppStateRepository(
             emptyList()
         }
 
+        val primaryPinnedArea = try {
+            val raw = prefs.getString("primary_pinned_area_json", null)
+            if (!raw.isNullOrEmpty()) json.decodeFromString<PinnedLocalArea>(raw) else null
+        } catch (_: Exception) {
+            null
+        }
+
+        val secondaryPinnedAreas = try {
+            val raw = prefs.getString("secondary_pinned_areas_json", null)
+            if (!raw.isNullOrEmpty()) {
+                json.decodeFromString<List<PinnedLocalArea>>(raw)
+                    .filter { it.id != primaryPinnedArea?.id }
+                    .distinctBy { it.id }
+                    .take(MAX_SECONDARY_PINNED_AREAS)
+            } else {
+                emptyList()
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        val resolvedPrimary = primaryPinnedArea ?: secondaryPinnedAreas.firstOrNull()
+        val resolvedSecondary = if (primaryPinnedArea == null && resolvedPrimary != null) {
+            secondaryPinnedAreas.drop(1)
+        } else {
+            secondaryPinnedAreas
+        }
+        val allPinnedIds = buildList {
+            if (resolvedPrimary != null) add(resolvedPrimary.id)
+            resolvedSecondary.forEach { add(it.id) }
+        }
+        val storedActiveAreaId = prefs.getString("active_local_area_id", null)?.takeIf { it in allPinnedIds }
+            ?: resolvedPrimary?.id
+        val localAreaFilterEnabled =
+            prefs.getBoolean("local_area_filter_enabled", false) && resolvedPrimary != null
+
         synchronized(stateLock) {
             readArticlesLookupSet = readArticles.toHashSet()
             _state.value = AppSettings(
@@ -361,7 +437,11 @@ class AppStateRepository(
                 preferCleanReader = preferCleanReader,
                 homeFeedMode = homeFeedMode,
                 unreadFirst = unreadFirst,
-                searchHistory = searchHistory
+                searchHistory = searchHistory,
+                primaryPinnedArea = resolvedPrimary,
+                secondaryPinnedAreas = resolvedSecondary,
+                localAreaFilterEnabled = localAreaFilterEnabled,
+                activeLocalAreaId = storedActiveAreaId
             )
         }
         _isReady.value = true
@@ -855,6 +935,160 @@ class AppStateRepository(
         prefs.edit().putBoolean("home_unread_first", enabled).apply()
     }
 
+    fun pinLocalArea(
+        area: PinnedLocalArea,
+        makePrimary: Boolean = true,
+        activateFilter: Boolean = false
+    ) {
+        val cleanId = area.id.trim()
+        val cleanLabel = area.labelBn.trim()
+        if (cleanId.isEmpty() || cleanLabel.isEmpty()) return
+        val normalized = area.copy(
+            id = cleanId,
+            labelBn = cleanLabel,
+            division = area.division?.trim()?.takeIf { it.isNotEmpty() && it != "all" },
+            district = area.district?.trim()?.takeIf { it.isNotEmpty() && it != "all" },
+            newsQuery = area.newsQuery.trim().ifEmpty { "$cleanLabel সংবাদ" }
+        )
+
+        val updated = synchronized(stateLock) {
+            val cur = _state.value
+            val currentPrimary = cur.primaryPinnedArea
+            val currentSecondary = cur.secondaryPinnedAreas
+            val newPrimary: PinnedLocalArea
+            val newSecondary: List<PinnedLocalArea>
+
+            if (makePrimary || currentPrimary == null) {
+                newPrimary = normalized
+                val list = ArrayList<PinnedLocalArea>(MAX_SECONDARY_PINNED_AREAS)
+                if (currentPrimary != null && currentPrimary.id != normalized.id) {
+                    list.add(currentPrimary)
+                }
+                for (sec in currentSecondary) {
+                    if (sec.id != normalized.id && sec.id != currentPrimary?.id && list.size < MAX_SECONDARY_PINNED_AREAS) {
+                        list.add(sec)
+                    }
+                }
+                newSecondary = list
+            } else {
+                newPrimary = if (currentPrimary.id == normalized.id) normalized else currentPrimary
+                val list = ArrayList<PinnedLocalArea>(MAX_SECONDARY_PINNED_AREAS)
+                if (newPrimary.id != normalized.id) {
+                    list.add(normalized)
+                }
+                for (sec in currentSecondary) {
+                    if (sec.id != normalized.id && sec.id != newPrimary.id && list.size < MAX_SECONDARY_PINNED_AREAS) {
+                        list.add(sec)
+                    }
+                }
+                newSecondary = list
+            }
+
+            val nextFilterEnabled = if (activateFilter) true else cur.localAreaFilterEnabled
+            val nextActiveId = when {
+                activateFilter -> normalized.id
+                cur.activeLocalAreaId == null -> newPrimary.id
+                else -> cur.activeLocalAreaId
+            }
+
+            val snapshot = cur.copy(
+                primaryPinnedArea = newPrimary,
+                secondaryPinnedAreas = newSecondary,
+                localAreaFilterEnabled = nextFilterEnabled,
+                activeLocalAreaId = nextActiveId
+            )
+            _state.value = snapshot
+            snapshot
+        }
+        persistPinnedLocalAreaState(updated)
+    }
+
+    fun unpinLocalArea(areaId: String) {
+        val cleanId = areaId.trim()
+        if (cleanId.isEmpty()) return
+
+        val updated = synchronized(stateLock) {
+            val cur = _state.value
+            val remaining = cur.allPinnedAreas().filterNot { it.id == cleanId }
+            val newPrimary = remaining.firstOrNull()
+            val newSecondary = if (remaining.size > 1) remaining.drop(1).take(MAX_SECONDARY_PINNED_AREAS) else emptyList()
+            val remainingIds = remaining.map { it.id }.toSet()
+            val nextActiveId = when {
+                newPrimary == null -> null
+                cur.activeLocalAreaId != null && cur.activeLocalAreaId in remainingIds -> cur.activeLocalAreaId
+                else -> newPrimary.id
+            }
+            val nextFilterEnabled = cur.localAreaFilterEnabled && newPrimary != null
+
+            val snapshot = cur.copy(
+                primaryPinnedArea = newPrimary,
+                secondaryPinnedAreas = newSecondary,
+                localAreaFilterEnabled = nextFilterEnabled,
+                activeLocalAreaId = nextActiveId
+            )
+            _state.value = snapshot
+            snapshot
+        }
+        persistPinnedLocalAreaState(updated)
+    }
+
+    fun setLocalAreaFilter(enabled: Boolean, areaId: String? = null) {
+        val updated = synchronized(stateLock) {
+            val cur = _state.value
+            val all = cur.allPinnedAreas()
+            val requestedId = areaId?.trim()?.takeIf { it.isNotEmpty() }
+            val resolvedArea = when {
+                requestedId != null -> all.firstOrNull { it.id == requestedId } ?: cur.activePinnedLocalArea()
+                else -> cur.activePinnedLocalArea()
+            }
+            val nextEnabled = enabled && resolvedArea != null
+            val nextActiveId = resolvedArea?.id
+            val snapshot = cur.copy(
+                localAreaFilterEnabled = nextEnabled,
+                activeLocalAreaId = nextActiveId
+            )
+            _state.value = snapshot
+            snapshot
+        }
+        persistPinnedLocalAreaState(updated)
+    }
+
+    fun localAreaCacheKey(area: PinnedLocalArea): String {
+        val asciiSlug = area.id
+            .trim()
+            .lowercase()
+            .replace(Regex("[^a-z0-9]+"), "_")
+            .trim('_')
+        val hashSuffix = (area.id.hashCode().toUInt().toString(16))
+        return if (asciiSlug.isNotEmpty() && !area.id.startsWith("upazila:")) {
+            "local_$asciiSlug"
+        } else {
+            "local_area_${asciiSlug.ifEmpty { "custom" }}_$hashSuffix"
+        }
+    }
+
+    private fun persistPinnedLocalAreaState(snapshot: AppSettings) {
+        val editor = prefs.edit()
+        val primary = snapshot.primaryPinnedArea
+        if (primary != null) {
+            editor.putString("primary_pinned_area_json", json.encodeToString(primary))
+        } else {
+            editor.remove("primary_pinned_area_json")
+        }
+        if (snapshot.secondaryPinnedAreas.isNotEmpty()) {
+            editor.putString("secondary_pinned_areas_json", json.encodeToString(snapshot.secondaryPinnedAreas))
+        } else {
+            editor.remove("secondary_pinned_areas_json")
+        }
+        editor.putBoolean("local_area_filter_enabled", snapshot.localAreaFilterEnabled)
+        if (snapshot.activeLocalAreaId != null) {
+            editor.putString("active_local_area_id", snapshot.activeLocalAreaId)
+        } else {
+            editor.remove("active_local_area_id")
+        }
+        editor.apply()
+    }
+
     fun isStoryNotified(storyKey: String): Boolean {
         val notified = try {
             val raw = prefs.getString("notified_stories_json", null)
@@ -912,6 +1146,12 @@ class AppStateRepository(
                 put("articleLineHeight", s.articleLineHeight.toDouble())
                 put("breakingAlertMinPapers", s.breakingAlertMinPapers)
                 put("unreadFirst", s.unreadFirst)
+                s.primaryPinnedArea?.let { put("primaryPinnedArea", json.encodeToJsonElement(it)) }
+                if (s.secondaryPinnedAreas.isNotEmpty()) {
+                    put("secondaryPinnedAreas", json.encodeToJsonElement(s.secondaryPinnedAreas))
+                }
+                put("localAreaFilterEnabled", s.localAreaFilterEnabled)
+                s.activeLocalAreaId?.let { put("activeLocalAreaId", it) }
             })
         }
         return json.encodeToString(root)
@@ -963,6 +1203,40 @@ class AppStateRepository(
             val breakingAlertMinPapers = if ((settings?.get("breakingAlertMinPapers")?.jsonPrimitive?.intOrNull ?: 3) <= 2) 2 else 3
             val unreadFirst = settings?.get("unreadFirst")?.jsonPrimitive?.booleanOrNull ?: false
 
+            val primaryPinnedArea = try {
+                settings?.get("primaryPinnedArea")?.let {
+                    json.decodeFromJsonElement(PinnedLocalArea.serializer(), it)
+                }
+            } catch (_: Exception) {
+                null
+            }
+            val secondaryPinnedAreas = try {
+                settings?.get("secondaryPinnedAreas")?.jsonArray
+                    ?.map { json.decodeFromJsonElement(PinnedLocalArea.serializer(), it) }
+                    ?.filter { it.id != primaryPinnedArea?.id }
+                    ?.distinctBy { it.id }
+                    ?.take(MAX_SECONDARY_PINNED_AREAS)
+                    ?: emptyList()
+            } catch (_: Exception) {
+                emptyList()
+            }
+            val resolvedPrimaryArea = primaryPinnedArea ?: secondaryPinnedAreas.firstOrNull()
+            val resolvedSecondaryAreas = if (primaryPinnedArea == null && resolvedPrimaryArea != null) {
+                secondaryPinnedAreas.drop(1)
+            } else {
+                secondaryPinnedAreas
+            }
+            val allPinnedIds = buildSet {
+                resolvedPrimaryArea?.let { add(it.id) }
+                resolvedSecondaryAreas.forEach { add(it.id) }
+            }
+            val activeLocalAreaId = settings?.get("activeLocalAreaId")?.jsonPrimitive?.content
+                ?.takeIf { it in allPinnedIds }
+                ?: resolvedPrimaryArea?.id
+            val localAreaFilterEnabled =
+                (settings?.get("localAreaFilterEnabled")?.jsonPrimitive?.booleanOrNull ?: false) &&
+                    resolvedPrimaryArea != null
+
             synchronized(stateLock) {
                 val cur = _state.value
                 readArticlesLookupSet = cur.readArticles.toHashSet()
@@ -992,11 +1266,15 @@ class AppStateRepository(
                     unreadFirst = unreadFirst,
                     readArticles = cur.readArticles,
                     readHistory = cur.readHistory,
-                    searchHistory = cur.searchHistory
+                    searchHistory = cur.searchHistory,
+                    primaryPinnedArea = resolvedPrimaryArea,
+                    secondaryPinnedAreas = resolvedSecondaryAreas,
+                    localAreaFilterEnabled = localAreaFilterEnabled,
+                    activeLocalAreaId = activeLocalAreaId
                 )
             }
 
-            prefs.edit()
+            val edit = prefs.edit()
                 .putString("custom_json", json.encodeToString(custom))
                 .putString("url_fixes_json", json.encodeToString(fixes))
                 .putString("favs_json", json.encodeToString(favs))
@@ -1020,7 +1298,24 @@ class AppStateRepository(
                 .putString("reading_density", density)
                 .putInt("breaking_alert_min_papers", breakingAlertMinPapers)
                 .putBoolean("home_unread_first", unreadFirst)
-                .apply()
+                .putBoolean("local_area_filter_enabled", localAreaFilterEnabled)
+
+            if (resolvedPrimaryArea != null) {
+                edit.putString("primary_pinned_area_json", json.encodeToString(resolvedPrimaryArea))
+            } else {
+                edit.remove("primary_pinned_area_json")
+            }
+            if (resolvedSecondaryAreas.isNotEmpty()) {
+                edit.putString("secondary_pinned_areas_json", json.encodeToString(resolvedSecondaryAreas))
+            } else {
+                edit.remove("secondary_pinned_areas_json")
+            }
+            if (activeLocalAreaId != null) {
+                edit.putString("active_local_area_id", activeLocalAreaId)
+            } else {
+                edit.remove("active_local_area_id")
+            }
+            edit.apply()
 
             null
         } catch (_: Exception) {

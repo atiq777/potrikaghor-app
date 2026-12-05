@@ -7364,4 +7364,33 @@ object DirectoryRepository {
             it.district == district && !BlocklistRepository.isBlockedUrl(it.websiteUrl)
         }
     }
+
+    private val districtOptionsCache: List<com.potrikaghor.model.LocalDistrictOption> by lazy {
+        val seen = LinkedHashSet<String>()
+        allDirectoryEntries
+            .asSequence()
+            .filter { !it.district.isNullOrBlank() && !it.division.isNullOrBlank() }
+            .mapNotNull { entry ->
+                val dist = entry.district ?: return@mapNotNull null
+                val div = entry.division ?: return@mapNotNull null
+                if (seen.add(dist)) {
+                    com.potrikaghor.model.LocalDistrictOption(
+                        districtId = dist,
+                        divisionId = div,
+                        labelBn = com.potrikaghor.model.BangladeshDistrictLabelsBn[dist] ?: dist
+                    )
+                } else {
+                    null
+                }
+            }
+            .sortedBy { it.labelBn }
+            .toList()
+    }
+
+    fun getDistrictOptions(): List<com.potrikaghor.model.LocalDistrictOption> = districtOptionsCache
+
+    fun divisionForDistrict(district: String?): String? {
+        if (district.isNullOrBlank()) return null
+        return districtOptionsCache.firstOrNull { it.districtId.equals(district, ignoreCase = true) }?.divisionId
+    }
 }

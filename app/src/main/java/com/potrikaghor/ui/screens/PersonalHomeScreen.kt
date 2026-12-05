@@ -50,11 +50,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.EditLocationAlt
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MarkEmailUnread
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
@@ -137,6 +139,7 @@ import com.potrikaghor.ui.components.ArticleCoverImage
 import com.potrikaghor.ui.components.EmptyState
 import com.potrikaghor.ui.components.LiquidGlassTopEdgeFeather
 import com.potrikaghor.ui.components.LiquidGlassTopOverlay
+import com.potrikaghor.ui.components.LocalAreaPickerDialog
 import com.potrikaghor.ui.components.MotionTokens
 import com.potrikaghor.ui.components.PaperAvatar
 import com.potrikaghor.ui.components.SkeletonCard
@@ -352,13 +355,29 @@ fun PersonalHomeScreen(
 
     val currentFeedMode = appState.homeFeedMode
     val favoriteUrls = remember(appState.favs) { appState.favs.toSet() }
+    val allPinnedAreas = remember(appState.primaryPinnedArea, appState.secondaryPinnedAreas) {
+        appState.allPinnedAreas()
+    }
+    val activePinnedArea = remember(
+        appState.primaryPinnedArea,
+        appState.secondaryPinnedAreas,
+        appState.activeLocalAreaId
+    ) {
+        appState.activePinnedLocalArea()
+    }
+    val isLocalAreaMode = appState.localAreaFilterEnabled && activePinnedArea != null
+    var showLocalAreaPicker by remember { mutableStateOf(false) }
 
     val currentCat = activeCategories.getOrNull(selectedCategoryIndex) ?: activeCategories.firstOrNull()
     val currentLocalRegion = remember(selectedLocalRegionId) {
         BangladeshLocalRegions.firstOrNull { it.id == selectedLocalRegionId } ?: BangladeshLocalRegions.first()
     }
-    val effectiveCatKey = remember(currentCat?.id, selectedLocalRegionId) {
-        if (currentCat?.id == "local") "local_$selectedLocalRegionId" else (currentCat?.id ?: "top")
+    val effectiveCatKey = remember(isLocalAreaMode, activePinnedArea?.id, currentCat?.id, selectedLocalRegionId) {
+        when {
+            isLocalAreaMode -> appRepo.localAreaCacheKey(activePinnedArea)
+            currentCat?.id == "local" -> "local_$selectedLocalRegionId"
+            else -> currentCat?.id ?: "top"
+        }
     }
 
     val initialCached = remember(effectiveCatKey, currentFeedMode, favoriteUrls) {
@@ -409,11 +428,18 @@ fun PersonalHomeScreen(
     }
 
     fun loadData(force: Boolean = false, backgroundRefresh: Boolean = false) {
+        val currentSnapshot = appRepo.state.value
+        val pinnedForLoad = currentSnapshot.activePinnedLocalArea()
+        val usePinnedLocal = currentSnapshot.localAreaFilterEnabled && pinnedForLoad != null
         val targetCat = currentCat
         val targetCatId = targetCat?.id
-        val cacheKey = if (targetCatId == "local") "local_$selectedLocalRegionId" else (targetCatId ?: "top")
-        val targetMode = appRepo.state.value.homeFeedMode
-        val targetFavs = appRepo.state.value.favs.toSet()
+        val cacheKey = when {
+            usePinnedLocal -> appRepo.localAreaCacheKey(pinnedForLoad)
+            targetCatId == "local" -> "local_$selectedLocalRegionId"
+            else -> targetCatId ?: "top"
+        }
+        val targetMode = currentSnapshot.homeFeedMode
+        val targetFavs = currentSnapshot.favs.toSet()
         val isCategorySwitch = loadedCategoryKey != cacheKey
 
         // Prevent duplicate manual refresh while already performing an initial load or manual refresh;
@@ -493,16 +519,16 @@ fun PersonalHomeScreen(
                     }
                 }
 
-                val q = if (targetCatId == "local") {
-                    currentLocalRegion.query
-                } else {
-                    targetCat?.query ?: ""
+                val q = when {
+                    usePinnedLocal -> pinnedForLoad.newsQuery
+                    targetCatId == "local" -> currentLocalRegion.query
+                    else -> targetCat?.query ?: ""
                 }
                 val fetchedResult = withTimeoutOrNull(HOME_SCREEN_LOAD_TIMEOUT_MS) {
                     newsRepo.fetchHomeFeedCached(
                         categoryKey = cacheKey,
                         query = q,
-                        intl = (targetCatId == "intl"),
+                        intl = (!usePinnedLocal && targetCatId == "intl"),
                         feedMode = targetMode,
                         favoriteUrls = targetFavs,
                         forceRefresh = force
@@ -877,6 +903,96 @@ fun PersonalHomeScreen(
                                 bottom = bottomContentPadding
                             )
                         ) {
+                            // 0. Active "আমার এলাকা" Liquid Glass Status Card
+                            if (isLocalAreaMode) {
+                                item(key = "local_area_active_banner_${activePinnedArea.id}") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 4.dp)
+                                            .liquidGlassCard(
+                                                shape = RoundedCornerShape(18.dp),
+                                                style = glassStyle,
+                                                containerColor = glassStyle.cardContainer,
+                                                borderWidth = 0.85.dp
+                                            )
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(34.dp)
+                                                    .liquidGlassCard(
+                                                        shape = CircleShape,
+                                                        style = glassStyle,
+                                                        containerColor = glassStyle.activePillContainer,
+                                                        borderWidth = 0.8.dp
+                                                    ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.LocationOn,
+                                                    contentDescription = null,
+                                                    tint = glassStyle.activePillContent,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "আমার এলাকা: ${activePinnedArea.labelBn}",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontFamily = FontFamily.Serif,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "পিন করা এলাকার স্থানীয় সংবাদ",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            TextButton(
+                                                onClick = { showLocalAreaPicker = true },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                            ) {
+                                                Text(
+                                                    text = "বদলান",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                            TextButton(
+                                                onClick = {
+                                                    stateHolder.saveScrollPosition(
+                                                        categoryKey = effectiveCatKey,
+                                                        feedMode = currentFeedMode,
+                                                        index = listState.firstVisibleItemIndex,
+                                                        offset = listState.firstVisibleItemScrollOffset
+                                                    )
+                                                    appRepo.setLocalAreaFilter(false)
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                                            ) {
+                                                Text(
+                                                    text = "বন্ধ",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             // 1. Continue reading recent paper card
                             if (recentPaper != null) {
                                 item(key = "continue_reading_${recentPaper.url}") {
@@ -1494,28 +1610,109 @@ fun PersonalHomeScreen(
                 )
             )
 
-            // Category Chips Row
+            // Category Chips Row (with "আমার এলাকা" pinned-area filter entry near the front)
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 3.dp),
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                items(
-                    items = activeCategories.indices.toList(),
-                    key = { idx -> activeCategories[idx].id }
-                ) { idx ->
-                    val cat = activeCategories[idx]
-                    val isSelected = idx == selectedCategoryIndex
+                val firstCat = activeCategories.firstOrNull()
+                if (firstCat != null) {
+                    item(key = firstCat.id) {
+                        val isSelected = !isLocalAreaMode && selectedCategoryIndex == 0
+                        HomeLiquidGlassChip(
+                            label = firstCat.label,
+                            selected = isSelected,
+                            onClick = {
+                                if (isLocalAreaMode || selectedCategoryIndex != 0) {
+                                    stateHolder.saveScrollPosition(
+                                        categoryKey = effectiveCatKey,
+                                        feedMode = currentFeedMode,
+                                        index = listState.firstVisibleItemIndex,
+                                        offset = listState.firstVisibleItemScrollOffset
+                                    )
+                                    if (isLocalAreaMode) {
+                                        appRepo.setLocalAreaFilter(false)
+                                    }
+                                    selectedCategoryIndex = 0
+                                    stateHolder.selectedCategoryIndex = 0
+                                } else if (errorMsg != null || newsItems.isEmpty()) {
+                                    loadData(true)
+                                }
+                            },
+                            shape = CircleShape,
+                            fontSize = 12.5.sp,
+                            reducedMotion = reducedMotion,
+                            glassStyle = glassStyle,
+                            unselectedContainerColor = glassStyle.headerChipContainer,
+                            useGlassBubble = useGlassChipBubbles,
+                            backdrop = backdrop
+                        )
+                    }
+                }
+
+                item(key = "my_local_area_entry_chip") {
+                    val areaLabel = activePinnedArea?.let { "আমার এলাকা • ${it.labelBn}" } ?: "আমার এলাকা"
                     HomeLiquidGlassChip(
-                        label = cat.label,
-                        selected = isSelected,
+                        label = areaLabel,
+                        selected = isLocalAreaMode,
                         onClick = {
-                            if (selectedCategoryIndex != idx) {
+                            if (allPinnedAreas.isEmpty()) {
+                                showLocalAreaPicker = true
+                            } else if (!isLocalAreaMode) {
                                 stateHolder.saveScrollPosition(
                                     categoryKey = effectiveCatKey,
                                     feedMode = currentFeedMode,
                                     index = listState.firstVisibleItemIndex,
                                     offset = listState.firstVisibleItemScrollOffset
                                 )
+                                appRepo.setLocalAreaFilter(true, activePinnedArea?.id)
+                            } else {
+                                showLocalAreaPicker = true
+                            }
+                        },
+                        shape = CircleShape,
+                        fontSize = 12.5.sp,
+                        reducedMotion = reducedMotion,
+                        glassStyle = glassStyle,
+                        modifier = Modifier.testTag("home_chip_my_local_area"),
+                        leadingIcon = if (activePinnedArea != null) {
+                            Icons.Filled.PushPin
+                        } else {
+                            Icons.Filled.LocationOn
+                        },
+                        selectedContainerColor = glassStyle.activePillContainer,
+                        selectedContentColor = glassStyle.activePillContent,
+                        unselectedContainerColor = glassStyle.headerChipContainer,
+                        useGlassBubble = useGlassChipBubbles,
+                        backdrop = backdrop
+                    )
+                }
+
+                val remainingIndices = if (activeCategories.size > 1) {
+                    (1 until activeCategories.size).toList()
+                } else {
+                    emptyList()
+                }
+                items(
+                    items = remainingIndices,
+                    key = { idx -> activeCategories[idx].id }
+                ) { idx ->
+                    val cat = activeCategories[idx]
+                    val isSelected = !isLocalAreaMode && idx == selectedCategoryIndex
+                    HomeLiquidGlassChip(
+                        label = cat.label,
+                        selected = isSelected,
+                        onClick = {
+                            if (isLocalAreaMode || selectedCategoryIndex != idx) {
+                                stateHolder.saveScrollPosition(
+                                    categoryKey = effectiveCatKey,
+                                    feedMode = currentFeedMode,
+                                    index = listState.firstVisibleItemIndex,
+                                    offset = listState.firstVisibleItemScrollOffset
+                                )
+                                if (isLocalAreaMode) {
+                                    appRepo.setLocalAreaFilter(false)
+                                }
                                 selectedCategoryIndex = idx
                                 stateHolder.selectedCategoryIndex = idx
                             } else if (errorMsg != null || newsItems.isEmpty()) {
@@ -1533,45 +1730,102 @@ fun PersonalHomeScreen(
                 }
             }
 
-            // Secondary Division / District Filter Chips when "স্থানীয়" ("local") is selected
-            AnimatedVisibility(visible = currentCat?.id == "local") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    items(
-                        items = BangladeshLocalRegions,
-                        key = { it.id }
-                    ) { region ->
-                        val isRegionSelected = region.id == selectedLocalRegionId
-                        HomeLiquidGlassChip(
-                            label = region.nameBn,
-                            selected = isRegionSelected,
-                            onClick = {
-                                if (selectedLocalRegionId != region.id) {
-                                    stateHolder.saveScrollPosition(
-                                        categoryKey = effectiveCatKey,
-                                        feedMode = currentFeedMode,
-                                        index = listState.firstVisibleItemIndex,
-                                        offset = listState.firstVisibleItemScrollOffset
-                                    )
-                                    selectedLocalRegionId = region.id
-                                    stateHolder.selectedLocalRegionId = region.id
-                                } else if (errorMsg != null || newsItems.isEmpty()) {
-                                    loadData(true)
-                                }
-                            },
-                            shape = CircleShape,
-                            fontSize = 11.5.sp,
-                            reducedMotion = reducedMotion,
-                            glassStyle = glassStyle,
-                            leadingIcon = if (region.isDivision) Icons.Filled.LocationOn else null,
-                            selectedContainerColor = glassStyle.activePillContainer,
-                            selectedContentColor = glassStyle.activePillContent,
-                            unselectedContainerColor = glassStyle.headerChipContainer,
-                            useGlassBubble = useGlassChipBubbles,
-                            backdrop = backdrop
-                        )
+            // Secondary Pinned Area Switcher Row when "আমার এলাকা" filter is active (or legacy "local")
+            AnimatedVisibility(visible = isLocalAreaMode || currentCat?.id == "local") {
+                if (isLocalAreaMode) {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(
+                            items = allPinnedAreas,
+                            key = { "home_pinned_${it.id}" }
+                        ) { area ->
+                            val isSelectedArea = area.id == activePinnedArea?.id
+                            HomeLiquidGlassChip(
+                                label = area.labelBn,
+                                selected = isSelectedArea,
+                                onClick = {
+                                    if (!isSelectedArea) {
+                                        stateHolder.saveScrollPosition(
+                                            categoryKey = effectiveCatKey,
+                                            feedMode = currentFeedMode,
+                                            index = listState.firstVisibleItemIndex,
+                                            offset = listState.firstVisibleItemScrollOffset
+                                        )
+                                        appRepo.setLocalAreaFilter(true, area.id)
+                                    } else if (errorMsg != null || newsItems.isEmpty()) {
+                                        loadData(true)
+                                    }
+                                },
+                                shape = CircleShape,
+                                fontSize = 11.5.sp,
+                                reducedMotion = reducedMotion,
+                                glassStyle = glassStyle,
+                                leadingIcon = Icons.Filled.LocationOn,
+                                selectedContainerColor = glassStyle.activePillContainer,
+                                selectedContentColor = glassStyle.activePillContent,
+                                unselectedContainerColor = glassStyle.headerChipContainer,
+                                useGlassBubble = useGlassChipBubbles,
+                                backdrop = backdrop
+                            )
+                        }
+                        item(key = "home_change_local_area") {
+                            HomeLiquidGlassChip(
+                                label = "এলাকা বদলান",
+                                selected = false,
+                                onClick = { showLocalAreaPicker = true },
+                                shape = CircleShape,
+                                fontSize = 11.5.sp,
+                                reducedMotion = reducedMotion,
+                                glassStyle = glassStyle,
+                                modifier = Modifier.testTag("home_change_local_area_button"),
+                                leadingIcon = Icons.Filled.EditLocationAlt,
+                                unselectedContainerColor = glassStyle.headerChipContainer,
+                                useGlassBubble = useGlassChipBubbles,
+                                backdrop = backdrop
+                            )
+                        }
+                    }
+                } else {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(
+                            items = BangladeshLocalRegions,
+                            key = { it.id }
+                        ) { region ->
+                            val isRegionSelected = region.id == selectedLocalRegionId
+                            HomeLiquidGlassChip(
+                                label = region.nameBn,
+                                selected = isRegionSelected,
+                                onClick = {
+                                    if (selectedLocalRegionId != region.id) {
+                                        stateHolder.saveScrollPosition(
+                                            categoryKey = effectiveCatKey,
+                                            feedMode = currentFeedMode,
+                                            index = listState.firstVisibleItemIndex,
+                                            offset = listState.firstVisibleItemScrollOffset
+                                        )
+                                        selectedLocalRegionId = region.id
+                                        stateHolder.selectedLocalRegionId = region.id
+                                    } else if (errorMsg != null || newsItems.isEmpty()) {
+                                        loadData(true)
+                                    }
+                                },
+                                shape = CircleShape,
+                                fontSize = 11.5.sp,
+                                reducedMotion = reducedMotion,
+                                glassStyle = glassStyle,
+                                leadingIcon = if (region.isDivision) Icons.Filled.LocationOn else null,
+                                selectedContainerColor = glassStyle.activePillContainer,
+                                selectedContentColor = glassStyle.activePillContent,
+                                unselectedContainerColor = glassStyle.headerChipContainer,
+                                useGlassBubble = useGlassChipBubbles,
+                                backdrop = backdrop
+                            )
+                        }
                     }
                 }
             }
@@ -1829,6 +2083,34 @@ fun PersonalHomeScreen(
                 isScrolled = isScrolledUnderHeader,
                 style = glassStyle,
                 height = 10.dp
+            )
+        }
+
+        if (showLocalAreaPicker) {
+            LocalAreaPickerDialog(
+                pinnedAreas = allPinnedAreas,
+                primaryAreaId = appState.primaryPinnedArea?.id,
+                activeAreaId = activePinnedArea?.id,
+                glassStyle = glassStyle,
+                onSelectAndPinArea = { area ->
+                    stateHolder.saveScrollPosition(
+                        categoryKey = effectiveCatKey,
+                        feedMode = currentFeedMode,
+                        index = listState.firstVisibleItemIndex,
+                        offset = listState.firstVisibleItemScrollOffset
+                    )
+                    appRepo.pinLocalArea(area = area, makePrimary = true, activateFilter = true)
+                    showLocalAreaPicker = false
+                },
+                onTogglePinSecondary = { area ->
+                    if (appState.isAreaPinned(area.id)) {
+                        appRepo.unpinLocalArea(area.id)
+                    } else {
+                        appRepo.pinLocalArea(area = area, makePrimary = false, activateFilter = false)
+                    }
+                },
+                onUnpinArea = { areaId -> appRepo.unpinLocalArea(areaId) },
+                onDismiss = { showLocalAreaPicker = false }
             )
         }
     }
