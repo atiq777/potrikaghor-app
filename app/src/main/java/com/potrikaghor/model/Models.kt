@@ -301,3 +301,9 @@ enum class HomeFeedMode {
     LATEST_NEWS
 }
 
+@Serializable
+enum class LocalAreaAlertMode {
+    DIGEST,
+    IMPORTANT
+}
+

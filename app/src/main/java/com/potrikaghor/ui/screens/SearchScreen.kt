@@ -89,6 +89,7 @@ import com.potrikaghor.model.Paper
 import com.potrikaghor.ui.components.EmptyState
 import com.potrikaghor.ui.components.MotionTokens
 import com.potrikaghor.ui.components.PaperAvatar
+import com.potrikaghor.ui.components.ReadStatusBadge
 import com.potrikaghor.ui.components.SkeletonCard
 import com.potrikaghor.ui.components.SubtleContentReveal
 import com.potrikaghor.ui.components.liquidGlassCard
@@ -682,6 +683,9 @@ fun SearchScreen(
                                     ?: Paper(item.source, "", item.link, "online")
                                 val itemKey = item.link.ifBlank { item.title }
                                 val isFirstReveal = remember(itemKey) { seenResultKeys.add(itemKey) }
+                                val isResultRead = remember(appState.readArticles, item.link, item.title) {
+                                    appRepo.isArticleRead(item.link, item.title)
+                                }
 
                                 SubtleContentReveal(
                                     visibleKey = itemKey,
@@ -709,6 +713,7 @@ fun SearchScreen(
                                                     appRepo.addSearchQuery(query)
                                                 }
                                                 isSearchSuggestionsOpen = false
+                                                appRepo.markArticleRead(item.link, item.title, paper.bn, paper.url)
                                                 onOpenReader(paper, item.link, item.title)
                                             }
                                     ) {
@@ -723,8 +728,15 @@ fun SearchScreen(
                                                         lineHeight = 15.sp
                                                     ),
                                                     color = MaterialTheme.colorScheme.primary,
-                                                    fontWeight = FontWeight.Bold
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
                                                 )
+                                                if (isResultRead) {
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    ReadStatusBadge()
+                                                }
                                                 Spacer(modifier = Modifier.weight(1f))
                                                 if (item.time != null) {
                                                     Text(
@@ -746,7 +758,11 @@ fun SearchScreen(
                                                     fontSize = 15.sp,
                                                     lineHeight = 20.5.sp
                                                 ),
-                                                color = MaterialTheme.colorScheme.onSurface,
+                                                color = if (isResultRead) {
+                                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.64f)
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                },
                                                 fontWeight = FontWeight.Bold,
                                                 fontFamily = FontFamily.Serif
                                             )

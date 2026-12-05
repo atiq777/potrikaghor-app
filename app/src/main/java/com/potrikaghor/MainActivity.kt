@@ -124,6 +124,8 @@ class MainActivity : ComponentActivity() {
         val url = intent?.getStringExtra(BreakingNewsNotifier.EXTRA_NOTIFICATION_URL)
         if (!url.isNullOrEmpty()) {
             intent.removeExtra(BreakingNewsNotifier.EXTRA_NOTIFICATION_URL)
+            intent.removeExtra(BreakingNewsNotifier.EXTRA_NOTIFICATION_IS_LOCAL_ALERT)
+            intent.removeExtra(BreakingNewsNotifier.EXTRA_NOTIFICATION_LOCAL_AREA_ID)
             if (BlocklistRepository.isBlockedUrl(url)) return
             val source = intent.getStringExtra(BreakingNewsNotifier.EXTRA_NOTIFICATION_SOURCE) ?: "সংবাদ"
             val title = intent.getStringExtra(BreakingNewsNotifier.EXTRA_NOTIFICATION_TITLE) ?: ""
@@ -193,20 +195,33 @@ fun PotrikaghorApp(
         }
     }
 
-    // Periodic background check for breaking news (3+ sources)
-    LaunchedEffect(appState.notificationTopics) {
-        if (appState.notificationTopics.isNotEmpty()) {
+    // Periodic background check for breaking news and moderate local area alerts
+    val hasPinnedAreas = appState.primaryPinnedArea != null || appState.secondaryPinnedAreas.isNotEmpty()
+    val shouldRunBreakingAlerts = appState.notificationTopics.isNotEmpty()
+    val shouldRunLocalAlerts = appState.localAreaAlertsEnabled && hasPinnedAreas
+    LaunchedEffect(shouldRunBreakingAlerts, shouldRunLocalAlerts, appState.notificationTopics, appState.primaryPinnedArea?.id, appState.secondaryPinnedAreas) {
+        if (shouldRunBreakingAlerts || shouldRunLocalAlerts) {
             // Wait until the initial Home Screen load completes (with bounded fallback)
-            // so BreakingNewsNotifier does not launch duplicate fetches during startup.
+            // so background notifiers do not launch duplicate fetches during startup.
             newsRepo.awaitInitialHomeLoadBeforeBackgroundWork()
             delay(1_500L)
             while (true) {
-                BreakingNewsNotifier.checkAndNotifyBreakingNews(
-                    context = context,
-                    appRepo = appRepo,
-                    newsRepo = newsRepo,
-                    forceManualTest = false
-                )
+                if (appRepo.state.value.notificationTopics.isNotEmpty()) {
+                    BreakingNewsNotifier.checkAndNotifyBreakingNews(
+                        context = context,
+                        appRepo = appRepo,
+                        newsRepo = newsRepo,
+                        forceManualTest = false
+                    )
+                }
+                if (appRepo.state.value.localAreaAlertsEnabled && appRepo.state.value.allPinnedAreas().isNotEmpty()) {
+                    BreakingNewsNotifier.checkAndNotifyLocalAreaAlerts(
+                        context = context,
+                        appRepo = appRepo,
+                        newsRepo = newsRepo,
+                        forceManualTest = false
+                    )
+                }
                 delay(15 * 60 * 1000L)
             }
         }

@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Restore
@@ -110,9 +111,11 @@ import com.potrikaghor.LegalLinks
 import com.potrikaghor.data.AppStateRepository
 import com.potrikaghor.data.BreakingNewsNotifier
 import com.potrikaghor.data.NewsRepository
+import com.potrikaghor.model.LocalAreaAlertMode
 import com.potrikaghor.ui.components.AccentPaletteGrid
 import com.potrikaghor.ui.components.CustomAccentColorDialog
 import com.potrikaghor.ui.components.GlassTopPanel
+import com.potrikaghor.ui.components.LocalAreaPickerDialog
 import com.potrikaghor.ui.components.MotionTokens
 import com.potrikaghor.ui.components.liquidGlassAmbientBackdrop
 import com.potrikaghor.ui.components.liquidGlassCard
@@ -141,6 +144,7 @@ fun SettingsScreen(
     var restoreCodeInput by remember { mutableStateOf("") }
     var showClearDataDialog by remember { mutableStateOf(false) }
     var showCustomAccentDialog by remember { mutableStateOf(false) }
+    var showLocalAreaPickerDialog by remember { mutableStateOf(false) }
     var muteKeywordInput by remember { mutableStateOf("") }
 
     var hasNotifPermission by remember {
@@ -148,6 +152,8 @@ fun SettingsScreen(
     }
     var isTestingNotification by remember { mutableStateOf(false) }
     var pendingTestAfterPermission by remember { mutableStateOf(false) }
+    var isTestingLocalNotification by remember { mutableStateOf(false) }
+    var pendingLocalTestAfterPermission by remember { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -155,7 +161,7 @@ fun SettingsScreen(
         hasNotifPermission = granted
         if (granted) {
             BreakingNewsNotifier.ensureChannel(context)
-            Toast.makeText(context, "ব্রেকিং নিউজ নোটিফিকেশন চালু হয়েছে!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "নোটিফিকেশন চালু হয়েছে!", Toast.LENGTH_SHORT).show()
             if (pendingTestAfterPermission) {
                 pendingTestAfterPermission = false
                 isTestingNotification = true
@@ -170,9 +176,24 @@ fun SettingsScreen(
                     Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                 }
             }
+            if (pendingLocalTestAfterPermission) {
+                pendingLocalTestAfterPermission = false
+                isTestingLocalNotification = true
+                scope.launch {
+                    val (_, msg) = BreakingNewsNotifier.checkAndNotifyLocalAreaAlerts(
+                        context = context,
+                        appRepo = appRepo,
+                        newsRepo = newsRepo,
+                        forceManualTest = true
+                    )
+                    isTestingLocalNotification = false
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                }
+            }
         } else {
             pendingTestAfterPermission = false
-            Toast.makeText(context, "নোটিফিকেশন পাঠানোর জন্য পারমিশন প্রয়োজন।", Toast.LENGTH_SHORT).show()
+            pendingLocalTestAfterPermission = false
+            Toast.makeText(context, "নোটিফিকেশন পাঠানোর জন্য পারমিশন প্রয়োজন। অ্যাপের ভেতরে স্থানীয় খবর দেখা অব্যাহত থাকবে।", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -590,6 +611,302 @@ fun SettingsScreen(
                                 Text("ব্রেকিং নিউজ পরীক্ষা করুন (Test Notification)")
                             }
                         }
+                }
+            }
+
+            // 3.2 আমার এলাকা: পরিমিত স্থানীয় অ্যালার্ট (Moderate Local Area Alerts)
+            item {
+                val pinnedAreas = remember(appState.primaryPinnedArea, appState.secondaryPinnedAreas) {
+                    appState.allPinnedAreas()
+                }
+                val hasPinnedArea = pinnedAreas.isNotEmpty()
+                val toggleLocalAlerts = { nextEnabled: Boolean ->
+                    if (hasPinnedArea) {
+                        appRepo.setLocalAreaAlertsEnabled(nextEnabled)
+                        if (nextEnabled && !hasNotifPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                }
+
+                SettingsGlassSectionCard(glassStyle = glassStyle) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (hasPinnedArea) {
+                                    Modifier.clickable { toggleLocalAlerts(!appState.localAreaAlertsEnabled) }
+                                } else {
+                                    Modifier
+                                }
+                            ),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .liquidGlassCard(
+                                        shape = CircleShape,
+                                        style = glassStyle,
+                                        containerColor = if (appState.localAreaAlertsEnabled && hasPinnedArea) {
+                                            glassStyle.activePillContainer
+                                        } else {
+                                            glassStyle.chipContainer
+                                        },
+                                        borderWidth = 0.85.dp
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.LocationOn,
+                                    contentDescription = null,
+                                    tint = if (appState.localAreaAlertsEnabled && hasPinnedArea) {
+                                        glassStyle.activePillContent
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    },
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "আমার এলাকা অ্যালার্ট",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (hasPinnedArea) {
+                                        "পিন করা এলাকার নতুন খবরে পরিমিত অ্যালার্ট"
+                                    } else {
+                                        "চালু করতে আগে একটি এলাকা পিন করুন"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Switch(
+                            checked = appState.localAreaAlertsEnabled && hasPinnedArea,
+                            enabled = hasPinnedArea,
+                            onCheckedChange = { toggleLocalAlerts(it) },
+                            modifier = Modifier.testTag("local_area_alerts_switch")
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    if (!hasPinnedArea) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .liquidGlassCard(
+                                    shape = RoundedCornerShape(14.dp),
+                                    style = glassStyle,
+                                    containerColor = glassStyle.chipContainer,
+                                    borderWidth = 0.85.dp
+                                )
+                                .padding(12.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "এখনও কোনো এলাকা পিন করা হয়নি। আপনার জেলা, বিভাগ বা উপজেলা পিন করলে কেবল সেই এলাকার পরিমিত সংবাদ অ্যালার্ট পাবেন।",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                OutlinedButton(
+                                    onClick = { showLocalAreaPickerDialog = true },
+                                    shape = CircleShape,
+                                    modifier = Modifier.testTag("local_alert_pin_area_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.LocationOn,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("এলাকা পিন করুন")
+                                }
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "পিন করা এলাকা (${BengaliUtils.bnDigits(pinnedAreas.size)})",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            TextButton(
+                                onClick = { showLocalAreaPickerDialog = true },
+                                modifier = Modifier.testTag("local_alert_manage_areas_button")
+                            ) {
+                                Text("পরিবর্তন")
+                            }
+                        }
+
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(pinnedAreas, key = { it.id }) { area ->
+                                SettingsGlassChip(
+                                    label = if (area.id == appState.primaryPinnedArea?.id) {
+                                        "${area.labelBn} (প্রধান)"
+                                    } else {
+                                        area.labelBn
+                                    },
+                                    selected = area.id == appState.primaryPinnedArea?.id,
+                                    reducedMotion = reducedMotion,
+                                    glassStyle = glassStyle,
+                                    onClick = { showLocalAreaPickerDialog = true }
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "অ্যালার্টের ধরন",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        SettingsGlassSegmentedRow(
+                            options = remember {
+                                listOf(
+                                    LocalAreaAlertMode.DIGEST.name to "সারসংক্ষেপ (পরিমিত)",
+                                    LocalAreaAlertMode.IMPORTANT.name to "গুরুত্বপূর্ণ ম্যাচ"
+                                )
+                            },
+                            selectedKey = appState.localAreaAlertMode.name,
+                            reducedMotion = reducedMotion,
+                            glassStyle = glassStyle,
+                            fontSize = 12.sp,
+                            testTagPrefix = "local_alert_mode",
+                            onSelect = { key ->
+                                val mode = runCatching { LocalAreaAlertMode.valueOf(key) }
+                                    .getOrDefault(LocalAreaAlertMode.DIGEST)
+                                appRepo.setLocalAreaAlertMode(mode)
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = if (appState.localAreaAlertMode == LocalAreaAlertMode.DIGEST) {
+                                "৪ ঘণ্টা বিরতিতে আপনার এলাকার নতুন খবরের একটি সংক্ষিপ্ত সারসংক্ষেপ পাঠাবে"
+                            } else {
+                                "২ ঘণ্টা বিরতিতে একাধিক পত্রিকা বা গুরুত্বপূর্ণ স্থানীয় খবর মিললে জানাবে"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "দৈনিক সর্বোচ্চ সীমা",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(1, 2, 3).forEach { cap ->
+                                    SettingsGlassChip(
+                                        label = "${BengaliUtils.bnDigits(cap)}টি/দিন",
+                                        selected = appState.localAreaAlertDailyCap == cap,
+                                        reducedMotion = reducedMotion,
+                                        glassStyle = glassStyle,
+                                        onClick = { appRepo.setLocalAreaAlertDailyCap(cap) }
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    appRepo.setLocalAreaAlertQuietHoursEnabled(!appState.localAreaAlertQuietHoursEnabled)
+                                }
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "রাতের বিশ্রাম (Quiet Hours)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "রাত ১১টা থেকে ভোর ৬টা পর্যন্ত স্থানীয় অ্যালার্ট বন্ধ থাকবে",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = appState.localAreaAlertQuietHoursEnabled,
+                                onCheckedChange = { appRepo.setLocalAreaAlertQuietHoursEnabled(it) },
+                                modifier = Modifier.testTag("local_area_quiet_hours_switch")
+                            )
+                        }
+
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 10.dp),
+                            color = glassStyle.rimBottomEnd.copy(alpha = 0.7f)
+                        )
+
+                        OutlinedButton(
+                            onClick = {
+                                if (!hasNotifPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    pendingLocalTestAfterPermission = true
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    isTestingLocalNotification = true
+                                    scope.launch {
+                                        val (_, msg) = BreakingNewsNotifier.checkAndNotifyLocalAreaAlerts(
+                                            context = context,
+                                            appRepo = appRepo,
+                                            newsRepo = newsRepo,
+                                            forceManualTest = true
+                                        )
+                                        isTestingLocalNotification = false
+                                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            },
+                            enabled = !isTestingLocalNotification,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("local_area_alert_test_button"),
+                            shape = CircleShape
+                        ) {
+                            if (isTestingLocalNotification) {
+                                com.potrikaghor.ui.components.PotrikaGhorLoader(size = 20.dp)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("এলাকার খবর যাচাই হচ্ছে...")
+                            } else {
+                                Icon(
+                                    Icons.Filled.NotificationsActive,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("স্থানীয় অ্যালার্ট পরীক্ষা করুন")
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1170,6 +1487,33 @@ fun SettingsScreen(
                 appRepo.setCustomAccent(argb)
                 showCustomAccentDialog = false
             }
+        )
+    }
+
+    // Local Area Picker Dialog
+    if (showLocalAreaPickerDialog) {
+        val allPinnedAreas = appState.allPinnedAreas()
+        val activePinnedArea = appState.activePinnedLocalArea()
+        LocalAreaPickerDialog(
+            pinnedAreas = allPinnedAreas,
+            primaryAreaId = appState.primaryPinnedArea?.id,
+            activeAreaId = activePinnedArea?.id,
+            glassStyle = glassStyle,
+            onSelectAndPinArea = { area ->
+                appRepo.pinLocalArea(area = area, makePrimary = true, activateFilter = true)
+                showLocalAreaPickerDialog = false
+            },
+            onTogglePinSecondary = { area ->
+                if (appState.isAreaPinned(area.id)) {
+                    appRepo.unpinLocalArea(area.id)
+                } else {
+                    appRepo.pinLocalArea(area = area, makePrimary = false, activateFilter = false)
+                }
+            },
+            onUnpinArea = { areaId ->
+                appRepo.unpinLocalArea(areaId)
+            },
+            onDismiss = { showLocalAreaPickerDialog = false }
         )
     }
 }

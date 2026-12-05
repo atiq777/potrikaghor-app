@@ -96,6 +96,7 @@ import com.potrikaghor.ui.components.EmptyState
 import com.potrikaghor.ui.components.GlassTopPanel
 import com.potrikaghor.ui.components.MotionTokens
 import com.potrikaghor.ui.components.PaperAvatar
+import com.potrikaghor.ui.components.ReadStatusBadge
 import com.potrikaghor.ui.components.SkeletonCard
 import com.potrikaghor.ui.components.liquidGlassAmbientBackdrop
 import com.potrikaghor.ui.components.liquidGlassCard
@@ -963,14 +964,8 @@ fun CoverageDetailCard(
                                 color = MaterialTheme.colorScheme.primary
                             )
                             if (isRead) {
-                                Text(
-                                    text = " • পঠিত",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        lineHeight = 13.sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                ReadStatusBadge()
                             }
                         }
                         Text(
@@ -980,7 +975,7 @@ fun CoverageDetailCard(
                                 lineHeight = 19.sp
                             ),
                             color = if (isRead) {
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.64f)
                             } else {
                                 MaterialTheme.colorScheme.onSurface
                             },

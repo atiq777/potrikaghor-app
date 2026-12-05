@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.OfflinePin
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -63,6 +64,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -80,6 +82,7 @@ import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.shadow.Shadow
 import com.potrikaghor.data.AppStateRepository
+import com.potrikaghor.data.ArticleExtractor
 import com.potrikaghor.model.Bookmark
 import com.potrikaghor.model.DefaultBookmarkFolders
 import com.potrikaghor.model.Paper
@@ -291,11 +294,15 @@ fun BookmarksScreen(
                                     val cardInteraction = remember { MutableInteractionSource() }
                                     val folderInteraction = remember { MutableInteractionSource() }
                                     val delInteraction = remember { MutableInteractionSource() }
+                                    val hasOfflineCopy = remember(bookmark.offlineContent) {
+                                        ArticleExtractor.hasValidOfflineContent(bookmark.offlineContent)
+                                    }
 
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 14.dp, vertical = 4.dp)
+                                            .testTag("bookmark_card")
                                             .pressScaleEffect(cardInteraction, pressedScale = 0.985f)
                                             .liquidGlassCard(
                                                 shape = RoundedCornerShape(18.dp),
@@ -427,8 +434,11 @@ fun BookmarksScreen(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.SpaceBetween
                                             ) {
-                                                if (bookmark.offlineContent != null) {
-                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                if (hasOfflineCopy) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        modifier = Modifier.testTag("bookmark_offline_badge")
+                                                    ) {
                                                         Icon(
                                                             Icons.Filled.OfflinePin,
                                                             contentDescription = null,
@@ -442,11 +452,31 @@ fun BookmarksScreen(
                                                                 fontSize = 11.sp,
                                                                 lineHeight = 14.sp
                                                             ),
-                                                            color = BrandGreen
+                                                            color = BrandGreen,
+                                                            fontWeight = FontWeight.SemiBold
                                                         )
                                                     }
                                                 } else {
-                                                    Spacer(modifier = Modifier.width(1.dp))
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        modifier = Modifier.testTag("bookmark_online_badge")
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Outlined.CloudDownload,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        Text(
+                                                            text = "অনলাইন কপি • খুললে সেভ হবে",
+                                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                                fontSize = 11.sp,
+                                                                lineHeight = 14.sp
+                                                            ),
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                                                        )
+                                                    }
                                                 }
                                                 StoryQuickActions(
                                                     title = bookmark.title,

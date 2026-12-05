@@ -149,6 +149,7 @@ import com.potrikaghor.ui.components.LiquidGlassTopOverlay
 import com.potrikaghor.ui.components.LocalAreaPickerDialog
 import com.potrikaghor.ui.components.MotionTokens
 import com.potrikaghor.ui.components.PaperAvatar
+import com.potrikaghor.ui.components.ReadStatusBadge
 import com.potrikaghor.ui.components.SkeletonCard
 import com.potrikaghor.ui.components.liquidGlassAmbientBackdrop
 import com.potrikaghor.ui.components.liquidGlassCard
@@ -1348,15 +1349,8 @@ fun PersonalHomeScreen(
                                                                     )
                                                                 }
                                                                 if (isBriefingRead) {
-                                                                    Text(
-                                                                        text = " • পঠিত",
-                                                                        style = MaterialTheme.typography.labelSmall.copy(
-                                                                            fontSize = 10.sp,
-                                                                            lineHeight = 13.sp
-                                                                        ),
-                                                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                                                                        maxLines = 1
-                                                                    )
+                                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                                    ReadStatusBadge()
                                                                 }
                                                             }
 
@@ -1372,7 +1366,7 @@ fun PersonalHomeScreen(
                                                                 fontWeight = FontWeight.Bold,
                                                                 fontFamily = FontFamily.Serif,
                                                                 color = if (isBriefingRead) {
-                                                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+                                                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.64f)
                                                                 } else {
                                                                     MaterialTheme.colorScheme.onSurface
                                                                 },
@@ -1449,6 +1443,9 @@ fun PersonalHomeScreen(
                                                 val topPaper = appRepo.allPapers.firstOrNull {
                                                     it.bn == topItem.source || it.en == topItem.source
                                                 } ?: Paper(topItem.source, "", topItem.link, "online")
+                                                val isTopRead = remember(appState.readArticles, topItem.link, topItem.title) {
+                                                    appRepo.isArticleRead(topItem.link, topItem.title)
+                                                }
 
                                                 if (idx > 0) {
                                                     HorizontalDivider(
@@ -1475,22 +1472,35 @@ fun PersonalHomeScreen(
                                                                 fontSize = 13.5.sp,
                                                                 lineHeight = 18.5.sp
                                                             ),
-                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                            color = if (isTopRead) {
+                                                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.64f)
+                                                            } else {
+                                                                MaterialTheme.colorScheme.onSurface
+                                                            },
                                                             fontWeight = FontWeight.Bold,
                                                             fontFamily = FontFamily.Serif,
                                                             maxLines = 2,
                                                             overflow = TextOverflow.Ellipsis
                                                         )
                                                         Spacer(modifier = Modifier.height(2.dp))
-                                                        Text(
-                                                            text = "${BengaliUtils.bnDigits(cov.count)}টি পত্রিকায় কভার হয়েছে • ${topItem.source}",
-                                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                                fontSize = 10.5.sp,
-                                                                lineHeight = 14.sp
-                                                            ),
-                                                            color = MaterialTheme.colorScheme.primary,
-                                                            fontWeight = FontWeight.Bold
-                                                        )
+                                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                                            Text(
+                                                                text = "${BengaliUtils.bnDigits(cov.count)}টি পত্রিকায় কভার হয়েছে • ${topItem.source}",
+                                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                                    fontSize = 10.5.sp,
+                                                                    lineHeight = 14.sp
+                                                                ),
+                                                                color = MaterialTheme.colorScheme.primary,
+                                                                fontWeight = FontWeight.Bold,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.weight(1f, fill = false)
+                                                            )
+                                                            if (isTopRead) {
+                                                                Spacer(modifier = Modifier.width(6.dp))
+                                                                ReadStatusBadge()
+                                                            }
+                                                        }
                                                     }
                                                     Spacer(modifier = Modifier.width(8.dp))
                                                     Icon(
@@ -2560,15 +2570,8 @@ fun LeadStoryCard(
                     )
                 }
                 if (isLeadRead) {
-                    Text(
-                        text = " • পঠিত",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.5.sp,
-                            lineHeight = 14.sp
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                        maxLines = 1
-                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    ReadStatusBadge()
                 }
                 Spacer(modifier = Modifier.weight(1f))
                 Box(
@@ -2606,7 +2609,7 @@ fun LeadStoryCard(
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Serif,
                 color = if (isLeadRead) {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.64f)
                 } else {
                     MaterialTheme.colorScheme.onSurface
                 },
@@ -2717,12 +2720,14 @@ fun LeadStoryCard(
                     coverage.items.drop(1).forEach { rel ->
                         val relPaper = appRepo.allPapers.firstOrNull { it.bn == rel.source || it.en == rel.source }
                             ?: Paper(rel.source, "", rel.link, "online")
+                        val isRelRead = appRepo.isArticleRead(rel.link, rel.title)
 
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
                                 .subtleClickable(pressedScale = 0.985f) {
+                                    appRepo.markArticleRead(rel.link, rel.title, relPaper.bn, relPaper.url)
                                     onOpenReader(relPaper, rel.link, rel.title)
                                 }
                                 .padding(vertical = 4.dp, horizontal = 4.dp),
@@ -2734,20 +2739,30 @@ fun LeadStoryCard(
                             )
                             Spacer(modifier = Modifier.width(7.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = rel.source,
-                                    fontSize = 10.5.sp,
-                                    lineHeight = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = rel.source,
+                                        fontSize = 10.5.sp,
+                                        lineHeight = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (isRelRead) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        ReadStatusBadge()
+                                    }
+                                }
                                 Text(
                                     text = rel.title,
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         fontSize = 12.sp,
                                         lineHeight = 16.5.sp
                                     ),
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    color = if (isRelRead) {
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.64f)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -2851,15 +2866,8 @@ fun SmartStoryCard(
                     )
                 }
                 if (isSmartRead) {
-                    Text(
-                        text = " • পঠিত",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.5.sp,
-                            lineHeight = 14.sp
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                        maxLines = 1
-                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    ReadStatusBadge()
                 }
             }
 
@@ -2882,7 +2890,7 @@ fun SmartStoryCard(
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Serif,
                         color = if (isSmartRead) {
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.64f)
                         } else {
                             MaterialTheme.colorScheme.onSurface
                         },
@@ -3010,12 +3018,14 @@ fun SmartStoryCard(
                     coverage.items.drop(1).forEach { rel ->
                         val relPaper = appRepo.allPapers.firstOrNull { it.bn == rel.source || it.en == rel.source }
                             ?: Paper(rel.source, "", rel.link, "online")
+                        val isRelRead = appRepo.isArticleRead(rel.link, rel.title)
 
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
                                 .subtleClickable(pressedScale = 0.985f) {
+                                    appRepo.markArticleRead(rel.link, rel.title, relPaper.bn, relPaper.url)
                                     onOpenReader(relPaper, rel.link, rel.title)
                                 }
                                 .padding(vertical = 4.dp, horizontal = 4.dp),
@@ -3027,20 +3037,30 @@ fun SmartStoryCard(
                             )
                             Spacer(modifier = Modifier.width(7.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = rel.source,
-                                    fontSize = 10.5.sp,
-                                    lineHeight = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = rel.source,
+                                        fontSize = 10.5.sp,
+                                        lineHeight = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (isRelRead) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        ReadStatusBadge()
+                                    }
+                                }
                                 Text(
                                     text = rel.title,
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         fontSize = 12.sp,
                                         lineHeight = 16.5.sp
                                     ),
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    color = if (isRelRead) {
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.64f)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )

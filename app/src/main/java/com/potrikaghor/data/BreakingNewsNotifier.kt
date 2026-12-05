@@ -14,7 +14,9 @@ import androidx.core.content.ContextCompat
 import com.potrikaghor.MainActivity
 import com.potrikaghor.R
 import com.potrikaghor.model.Coverage
+import com.potrikaghor.model.LocalAreaAlertMode
 import com.potrikaghor.model.NewsItem
+import com.potrikaghor.model.PinnedLocalArea
 import com.potrikaghor.ui.util.BengaliUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -30,11 +32,22 @@ data class TopicCoverage(
     val coverage: Coverage
 )
 
+data class LocalAreaAlertCandidate(
+    val area: PinnedLocalArea,
+    val leadItem: NewsItem,
+    val matchingItems: List<NewsItem>,
+    val coverageCount: Int,
+    val isDigestSummary: Boolean
+)
+
 object BreakingNewsNotifier {
     const val CHANNEL_ID = "breaking_news_channel"
+    const val LOCAL_AREA_CHANNEL_ID = "local_area_alerts_channel"
     const val EXTRA_NOTIFICATION_URL = "extra_notification_url"
     const val EXTRA_NOTIFICATION_SOURCE = "extra_notification_source"
     const val EXTRA_NOTIFICATION_TITLE = "extra_notification_title"
+    const val EXTRA_NOTIFICATION_IS_LOCAL_ALERT = "extra_notification_is_local_alert"
+    const val EXTRA_NOTIFICATION_LOCAL_AREA_ID = "extra_notification_local_area_id"
 
     const val MAX_NOTIFICATIONS_PER_CHECK = 3
     const val DAILY_NOTIFICATION_CAP = 10
@@ -42,12 +55,25 @@ object BreakingNewsNotifier {
     const val MIN_BREAKING_COVERAGE_OPTION = 2
     const val DEFAULT_BREAKING_MIN_COVERAGE = 3
 
+    const val MAX_LOCAL_NOTIFICATIONS_PER_CHECK = 1
+    const val MIN_LOCAL_DAILY_CAP = 1
+    const val MAX_LOCAL_DAILY_CAP = 4
+    const val DEFAULT_LOCAL_DAILY_CAP = 2
+    const val LOCAL_DIGEST_COOLDOWN_MS: Long = 4L * 60L * 60L * 1000L
+    const val LOCAL_IMPORTANT_COOLDOWN_MS: Long = 2L * 60L * 60L * 1000L
+    const val MAX_LOCAL_STORY_AGE_MS: Long = 12L * 60L * 60L * 1000L
+
     private const val PREFS_LIMITS_NAME = "potrika_notif_limits"
     private const val KEY_LIMIT_DAY = "day"
     private const val KEY_LIMIT_COUNT = "count"
+    private const val KEY_LOCAL_LIMIT_DAY = "local_day"
+    private const val KEY_LOCAL_LIMIT_COUNT = "local_count"
+    private const val KEY_LOCAL_LAST_SENT_MS = "local_last_sent_ms"
 
     private const val MSG_QUIET_HOURS = "রাতের বিশ্রামের সময়, নোটিফিকেশন বন্ধ"
     private const val MSG_DAILY_CAP_REACHED = "আজকের সীমা পূর্ণ হয়েছে"
+    private const val MSG_LOCAL_DAILY_CAP_REACHED = "আজকের স্থানীয় অ্যালার্টের সীমা পূর্ণ হয়েছে"
+    private const val MSG_LOCAL_COOLDOWN = "সম্প্রতি স্থানীয় অ্যালার্ট পাঠানো হয়েছে, বিরতির পর আবার যাচাই হবে"
     private fun noNewStoriesMessage(minPapers: Int): String {
         return "এই মুহূর্তে ${BengaliUtils.bnDigits(minPapers)}+ পত্রিকায় প্রকাশিত নতুন কোনো ব্রেকিং নিউজ পাওয়া যায়নি।"
     }
@@ -125,6 +151,114 @@ object BreakingNewsNotifier {
             .toList()
     }
 
+    internal fun localStoryDedupKey(area: PinnedLocalArea, headline: String): String {
+        val normTitle = normalizeBengaliLocalText(headline).lowercase(Locale.ROOT)
+        return "local:${area.id}|$normTitle"
+    }
+
+    fun cooldownMsForLocalMode(mode: LocalAreaAlertMode): Long {
+        return when (mode) {
+            LocalAreaAlertMode.DIGEST -> LOCAL_DIGEST_COOLDOWN_MS
+            LocalAreaAlertMode.IMPORTANT -> LOCAL_IMPORTANT_COOLDOWN_MS
+        }
+    }
+
+    fun isWithinLocalAlertCooldown(
+        lastSentMs: Long,
+        nowMs: Long,
+        cooldownMs: Long
+    ): Boolean {
+        if (lastSentMs <= 0L || cooldownMs <= 0L) return false
+        val elapsed = nowMs - lastSentMs
+        return elapsed in 0L until cooldownMs
+    }
+
+    fun remainingLocalAlertsToday(
+        sentToday: Int,
+        dailyCap: Int = DEFAULT_LOCAL_DAILY_CAP
+    ): Int {
+        val clampedCap = dailyCap.coerceIn(MIN_LOCAL_DAILY_CAP, MAX_LOCAL_DAILY_CAP)
+        return (clampedCap - sentToday.coerceAtLeast(0)).coerceAtLeast(0)
+    }
+
+    internal fun selectLocalAreaAlertCandidates(
+        areaRawItems: List<Pair<PinnedLocalArea, List<NewsItem>>>,
+        mode: LocalAreaAlertMode,
+        nowMs: Long,
+        alreadyNotified: (String) -> Boolean,
+        maxCount: Int = MAX_LOCAL_NOTIFICATIONS_PER_CHECK,
+        isMuted: (String, String) -> Boolean = { _, _ -> false },
+        clusterBuilder: (List<NewsItem>) -> List<Coverage> = { items -> items.map { Coverage(listOf(it)) } }
+    ): List<LocalAreaAlertCandidate> {
+        if (maxCount <= 0 || areaRawItems.isEmpty()) return emptyList()
+        val candidates = ArrayList<LocalAreaAlertCandidate>()
+
+        for ((area, rawItems) in areaRawItems) {
+            if (rawItems.isEmpty()) continue
+            // Strictly match items for this pinned local area; never fall back to unrelated news.
+            val strictMatches = filterItemsForLocalArea(rawItems, area)
+            if (strictMatches.isEmpty()) continue
+
+            val freshUnnotified = strictMatches.filter { item ->
+                item.title.isNotBlank() &&
+                    item.link.isNotBlank() &&
+                    !isMuted(item.title, item.snippet) &&
+                    isFreshCoverage(item.effectiveSortTime, nowMs, MAX_LOCAL_STORY_AGE_MS) &&
+                    !alreadyNotified(localStoryDedupKey(area, item.title))
+            }
+            if (freshUnnotified.isEmpty()) continue
+
+            val coverages = clusterBuilder(freshUnnotified)
+                .filter { it.items.isNotEmpty() && it.headline.isNotBlank() }
+                .sortedWith(coveragePriorityComparator)
+            if (coverages.isEmpty()) continue
+
+            when (mode) {
+                LocalAreaAlertMode.IMPORTANT -> {
+                    val topCoverage = coverages.first()
+                    val lead = topCoverage.items.first()
+                    candidates.add(
+                        LocalAreaAlertCandidate(
+                            area = area,
+                            leadItem = lead,
+                            matchingItems = topCoverage.items,
+                            coverageCount = topCoverage.count,
+                            isDigestSummary = false
+                        )
+                    )
+                }
+                LocalAreaAlertMode.DIGEST -> {
+                    val digestItems = coverages
+                        .map { it.items.first() }
+                        .distinctBy { normalizeBengaliLocalText(it.title).lowercase(Locale.ROOT) }
+                        .take(5)
+                    if (digestItems.isNotEmpty()) {
+                        candidates.add(
+                            LocalAreaAlertCandidate(
+                                area = area,
+                                leadItem = digestItems.first(),
+                                matchingItems = digestItems,
+                                coverageCount = digestItems.size,
+                                isDigestSummary = true
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        return when (mode) {
+            LocalAreaAlertMode.IMPORTANT -> candidates.sortedWith(
+                compareByDescending<LocalAreaAlertCandidate> { it.coverageCount }
+                    .thenByDescending { it.leadItem.effectiveSortTime ?: Long.MIN_VALUE }
+            )
+            LocalAreaAlertMode.DIGEST -> candidates.sortedWith(
+                compareByDescending<LocalAreaAlertCandidate> { it.matchingItems.size }
+                    .thenByDescending { it.leadItem.effectiveSortTime ?: Long.MIN_VALUE }
+            )
+        }.take(maxCount)
+    }
+
     private fun currentLocalDayKey(calendar: Calendar = Calendar.getInstance()): String {
         val year = calendar.get(Calendar.YEAR)
         val month = calendar.get(Calendar.MONTH) + 1
@@ -164,9 +298,50 @@ object BreakingNewsNotifier {
         }
     }
 
+    private fun getTodayLocalSentCount(context: Context, todayKey: String): Int {
+        synchronized(limitsLock) {
+            val prefs = context.getSharedPreferences(PREFS_LIMITS_NAME, Context.MODE_PRIVATE)
+            val storedDay = prefs.getString(KEY_LOCAL_LIMIT_DAY, null)
+            if (storedDay != todayKey) {
+                prefs.edit()
+                    .putString(KEY_LOCAL_LIMIT_DAY, todayKey)
+                    .putInt(KEY_LOCAL_LIMIT_COUNT, 0)
+                    .apply()
+                return 0
+            }
+            return prefs.getInt(KEY_LOCAL_LIMIT_COUNT, 0).coerceAtLeast(0)
+        }
+    }
+
+    private fun getLastLocalSentMs(context: Context): Long {
+        synchronized(limitsLock) {
+            val prefs = context.getSharedPreferences(PREFS_LIMITS_NAME, Context.MODE_PRIVATE)
+            return prefs.getLong(KEY_LOCAL_LAST_SENT_MS, 0L).coerceAtLeast(0L)
+        }
+    }
+
+    private fun recordLocalAlertSent(context: Context, todayKey: String, sentAtMs: Long, delta: Int) {
+        if (delta <= 0) return
+        synchronized(limitsLock) {
+            val prefs = context.getSharedPreferences(PREFS_LIMITS_NAME, Context.MODE_PRIVATE)
+            val storedDay = prefs.getString(KEY_LOCAL_LIMIT_DAY, null)
+            val current = if (storedDay == todayKey) {
+                prefs.getInt(KEY_LOCAL_LIMIT_COUNT, 0).coerceAtLeast(0)
+            } else {
+                0
+            }
+            prefs.edit()
+                .putString(KEY_LOCAL_LIMIT_DAY, todayKey)
+                .putInt(KEY_LOCAL_LIMIT_COUNT, current + delta)
+                .putLong(KEY_LOCAL_LAST_SENT_MS, sentAtMs)
+                .apply()
+        }
+    }
+
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val breakingChannel = NotificationChannel(
                 CHANNEL_ID,
                 "ব্রেকিং নিউজ ও জরুরি খবর",
                 NotificationManager.IMPORTANCE_HIGH
@@ -174,8 +349,16 @@ object BreakingNewsNotifier {
                 description = "৩ বা তার বেশি পত্রিকায় প্রকাশিত গুরুত্বপূর্ণ ব্রেকিং নিউজের অ্যালার্ট"
                 enableVibration(true)
             }
-            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            manager.createNotificationChannel(channel)
+            val localChannel = NotificationChannel(
+                LOCAL_AREA_CHANNEL_ID,
+                "আমার এলাকা: স্থানীয় খবর",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "পিন করা জেলা, বিভাগ বা উপজেলার পরিমিত স্থানীয় সংবাদের অ্যালার্ট"
+                enableVibration(true)
+            }
+            manager.createNotificationChannel(breakingChannel)
+            manager.createNotificationChannel(localChannel)
         }
     }
 
@@ -235,6 +418,80 @@ object BreakingNewsNotifier {
             )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setColor(0xFFFF6E6E.toInt())
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        return try {
+            NotificationManagerCompat.from(context).notify(notifId, notification)
+            true
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    fun sendLocalAreaNotification(
+        context: Context,
+        candidate: LocalAreaAlertCandidate,
+        notificationId: Int? = null
+    ): Boolean {
+        if (!hasNotificationPermission(context)) return false
+        ensureChannel(context)
+
+        val lead = candidate.leadItem
+        val area = candidate.area
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_NOTIFICATION_URL, lead.link)
+            putExtra(EXTRA_NOTIFICATION_SOURCE, lead.source)
+            putExtra(EXTRA_NOTIFICATION_TITLE, lead.title)
+            putExtra(EXTRA_NOTIFICATION_IS_LOCAL_ALERT, true)
+            putExtra(EXTRA_NOTIFICATION_LOCAL_AREA_ID, area.id)
+        }
+
+        val dedupSeed = localStoryDedupKey(area, lead.title)
+        val notifId = notificationId ?: notificationIdForStory(dedupSeed)
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            notifId,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val contentTitle = when {
+            candidate.isDigestSummary && candidate.matchingItems.size > 1 ->
+                "আমার এলাকা (${area.labelBn}) • ${BengaliUtils.bnDigits(candidate.matchingItems.size)}টি নতুন খবর"
+            !candidate.isDigestSummary && candidate.coverageCount >= 2 ->
+                "আমার এলাকা (${area.labelBn}) • ${BengaliUtils.bnDigits(candidate.coverageCount)}টি পত্রিকায়"
+            else -> "আমার এলাকা • ${area.labelBn}"
+        }
+
+        val bigBody = if (candidate.isDigestSummary && candidate.matchingItems.size > 1) {
+            val extra = candidate.matchingItems.drop(1).take(2).joinToString("\n• ") { it.title }
+            "${lead.title}\n• $extra"
+        } else {
+            lead.title
+        }
+
+        val summaryLine = if (candidate.isDigestSummary && candidate.matchingItems.size > 1) {
+            "${area.labelBn} অঞ্চলের পরিমিত সংবাদ সারসংক্ষেপ"
+        } else {
+            "${lead.source} • ${area.labelBn} এর স্থানীয় খবর"
+        }
+
+        val notification = NotificationCompat.Builder(context, LOCAL_AREA_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_small)
+            .setContentTitle(contentTitle)
+            .setContentText(lead.title)
+            .setSubText(area.labelBn)
+            .setStyle(
+                NotificationCompat.BigTextStyle()
+                    .bigText(bigBody)
+                    .setBigContentTitle(contentTitle)
+                    .setSummaryText(summaryLine)
+            )
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setColor(0xFF00897B.toInt())
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()
@@ -438,5 +695,122 @@ object BreakingNewsNotifier {
         }
 
         false to noNewStoriesMessage(breakingThreshold)
+    }
+
+    suspend fun checkAndNotifyLocalAreaAlerts(
+        context: Context,
+        appRepo: AppStateRepository,
+        newsRepo: NewsRepository,
+        forceManualTest: Boolean = false
+    ): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        val appState = appRepo.state.value
+        val pinnedAreas = appState.allPinnedAreas()
+        if (pinnedAreas.isEmpty()) {
+            return@withContext false to "কোনো এলাকা পিন করা নেই। আগে 'আমার এলাকা' পিন করুন।"
+        }
+        if (!appState.localAreaAlertsEnabled && !forceManualTest) {
+            return@withContext false to "আমার এলাকা অ্যালার্ট বন্ধ আছে।"
+        }
+        if (!hasNotificationPermission(context)) {
+            return@withContext false to "নোটিফিকেশন পারমিশন দেওয়া নেই। অনুগ্রহ করে পারমিশন অন করুন।"
+        }
+
+        val mode = appState.localAreaAlertMode
+        val nowCalendar = Calendar.getInstance()
+        val nowMs = nowCalendar.timeInMillis
+        val todayKey = currentLocalDayKey(nowCalendar)
+
+        val remainingToday = if (forceManualTest) {
+            1
+        } else {
+            if (appState.localAreaAlertQuietHoursEnabled && isQuietHour(nowCalendar.get(Calendar.HOUR_OF_DAY))) {
+                return@withContext false to MSG_QUIET_HOURS
+            }
+            val dailyCap = appState.localAreaAlertDailyCap.coerceIn(MIN_LOCAL_DAILY_CAP, MAX_LOCAL_DAILY_CAP)
+            val sentToday = getTodayLocalSentCount(context, todayKey)
+            val remaining = remainingLocalAlertsToday(sentToday, dailyCap)
+            if (remaining <= 0) {
+                return@withContext false to MSG_LOCAL_DAILY_CAP_REACHED
+            }
+            val lastSentMs = getLastLocalSentMs(context)
+            val cooldownMs = cooldownMsForLocalMode(mode)
+            if (isWithinLocalAlertCooldown(lastSentMs, nowMs, cooldownMs)) {
+                return@withContext false to MSG_LOCAL_COOLDOWN
+            }
+            remaining
+        }
+
+        val areaRawItems: List<Pair<PinnedLocalArea, List<NewsItem>>> = try {
+            coroutineScope {
+                pinnedAreas.mapIndexed { idx, area ->
+                    async {
+                        val items = try {
+                            newsRepo.fetchNews(
+                                query = area.newsQuery,
+                                intl = false,
+                                forceRefresh = (idx == 0),
+                                pinnedLocalArea = area
+                            )
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                        area to items
+                    }
+                }.awaitAll()
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        val maxToSend = minOf(MAX_LOCAL_NOTIFICATIONS_PER_CHECK, remainingToday)
+        var candidates = selectLocalAreaAlertCandidates(
+            areaRawItems = areaRawItems,
+            mode = mode,
+            nowMs = nowMs,
+            alreadyNotified = { key -> appRepo.isLocalStoryNotified(key) },
+            maxCount = maxToSend,
+            isMuted = { title, snippet -> appRepo.isMuted(title, snippet) },
+            clusterBuilder = { items -> newsRepo.buildCoverage(items) }
+        )
+
+        if (candidates.isEmpty() && forceManualTest) {
+            // Manual test may re-surface an already-seen fresh local match for the pinned area,
+            // but NEVER falls back to unrelated national or other-area news.
+            candidates = selectLocalAreaAlertCandidates(
+                areaRawItems = areaRawItems,
+                mode = mode,
+                nowMs = nowMs,
+                alreadyNotified = { false },
+                maxCount = 1,
+                isMuted = { title, snippet -> appRepo.isMuted(title, snippet) },
+                clusterBuilder = { items -> newsRepo.buildCoverage(items) }
+            )
+        }
+
+        val selected = candidates.firstOrNull()
+        if (selected == null) {
+            val primaryLabel = pinnedAreas.first().labelBn
+            return@withContext false to "$primaryLabel-এর জন্য এই মুহূর্তে নতুন কোনো স্থানীয় খবর পাওয়া যায়নি।"
+        }
+
+        val sent = sendLocalAreaNotification(
+            context = context,
+            candidate = selected,
+            notificationId = notificationIdForStory(localStoryDedupKey(selected.area, selected.leadItem.title))
+        )
+        if (!sent) {
+            return@withContext false to "স্থানীয় নোটিফিকেশন পাঠানো যায়নি।"
+        }
+
+        val dedupKeys = selected.matchingItems.map { item ->
+            localStoryDedupKey(selected.area, item.title)
+        }
+        appRepo.markLocalStoriesNotified(dedupKeys)
+        if (!forceManualTest) {
+            recordLocalAlertSent(context, todayKey, nowMs, 1)
+        }
+
+        val preview = selected.leadItem.title.take(45)
+        return@withContext true to "${selected.area.labelBn} অ্যালার্ট পাঠানো হয়েছে: \"$preview...\""
     }
 }

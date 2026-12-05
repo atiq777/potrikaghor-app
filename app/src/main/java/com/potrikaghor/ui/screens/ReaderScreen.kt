@@ -1,6 +1,9 @@
 package com.potrikaghor.ui.screens
 
+import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -25,6 +28,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,6 +39,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -41,12 +47,18 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.FormatLineSpacing
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -76,6 +88,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,6 +100,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,6 +113,8 @@ import com.potrikaghor.data.ArticleExtractionCoordinator
 import com.potrikaghor.data.ArticleExtractor
 import com.potrikaghor.data.BlocklistRepository
 import com.potrikaghor.data.CleanArticle
+import com.potrikaghor.data.OfflineSaveDecision
+import com.potrikaghor.data.evaluateAutoOfflineSavePolicy
 import com.potrikaghor.model.Bookmark
 import com.potrikaghor.model.Paper
 import com.potrikaghor.ui.components.MotionTokens
@@ -107,6 +123,7 @@ import com.potrikaghor.ui.components.ShareCardDialog
 import com.potrikaghor.ui.components.pressScaleEffect
 import com.potrikaghor.ui.components.rememberReducedMotion
 import com.potrikaghor.ui.theme.AmoledBackground
+import com.potrikaghor.ui.theme.BrandGreen
 import com.potrikaghor.ui.theme.FlagRed
 import com.potrikaghor.ui.theme.SepiaBackground
 import com.potrikaghor.ui.theme.SepiaText
@@ -117,6 +134,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import java.net.URI
 import java.util.Locale
 import kotlin.math.abs
@@ -178,7 +196,34 @@ internal class LazyTtsLifecycleState {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class OfflineSaveStatus {
+    NONE,
+    SAVING,
+    SAVED,
+    SKIPPED_WIFI_ONLY,
+    SKIPPED_DATA_SAVER,
+    SKIPPED_MANUAL,
+    SKIPPED_OFFLINE,
+    FAILED
+}
+
+private fun readNetworkStatus(context: Context): Pair<Boolean, Boolean> {
+    return try {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false to false
+        val activeNetwork = cm.activeNetwork ?: return false to false
+        val caps = cm.getNetworkCapabilities(activeNetwork) ?: return false to false
+        val connected = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        val wifiOrUnmetered = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        connected to wifiOrUnmetered
+    } catch (_: Exception) {
+        false to false
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ReaderScreen(
     paper: Paper,
@@ -247,18 +292,36 @@ fun ReaderScreen(
         initialTitle.trim().ifEmpty { paper.bn }
     }
 
-    // Open news articles in the user's preferred mode (Clean Reader Mode by default),
-    // while direct newspaper homepages (without an article headline) open in Website View.
+    val initialHasValidOffline = remember(initialUrl) {
+        appRepo.state.value.bookmarks.any {
+            it.url == initialUrl && ArticleExtractor.hasValidOfflineContent(it.offlineContent)
+        }
+    }
+
+    // Open offline-saved bookmarks and articles in Clean Reader Mode by default,
+    // while direct newspaper homepages (without an article headline and no offline copy) open in Website View.
     var isCleanReaderMode by remember {
-        mutableStateOf(if (initialTitle.isNotBlank()) appState.preferCleanReader else false)
+        mutableStateOf(
+            when {
+                initialHasValidOffline -> true
+                initialTitle.isNotBlank() -> appState.preferCleanReader
+                else -> false
+            }
+        )
     }
     var cleanArticle by remember { mutableStateOf<CleanArticle?>(null) }
     var isExtracting by remember { mutableStateOf(true) }
+    var isViewingOfflineCopy by remember { mutableStateOf(false) }
+    var forceLiveRefreshNonce by remember { mutableIntStateOf(0) }
+    var offlineSaveStatus by remember {
+        mutableStateOf(if (initialHasValidOffline) OfflineSaveStatus.SAVED else OfflineSaveStatus.NONE)
+    }
+    var pendingManualOfflineSave by remember { mutableStateOf(false) }
 
     var webProgress by remember { mutableIntStateOf(0) }
     var lastProgressUpdateMs by remember { mutableLongStateOf(0L) }
     var currentWebUrl by remember { mutableStateOf(initialUrl) }
-    var isRedirectingGoogleNews by remember { mutableStateOf(initialUrl.contains("news.google.com")) }
+    var isRedirectingGoogleNews by remember { mutableStateOf(initialUrl.contains("news.google.com") && !initialHasValidOffline) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
     var liveDomExtractionJob by remember { mutableStateOf<Job?>(null) }
@@ -273,8 +336,13 @@ fun ReaderScreen(
 
     // Reader styling options
     var readerFontSize by remember { mutableIntStateOf(appState.articleFontSize) }
-    val readerLineHeight by remember { mutableFloatStateOf(appState.articleLineHeight) }
+    var readerLineHeight by remember { mutableFloatStateOf(appState.articleLineHeight) }
+    var readerNightMode by remember { mutableStateOf(appState.readerNight) }
     val readerThemeStyle by remember { mutableStateOf(appState.themeStyle) } // amoled, normal, sepia
+
+    // Scroll state & restoration tracker for Clean Reader Mode
+    val readerScrollState = rememberScrollState()
+    var restoredScrollKey by remember { mutableStateOf("") }
 
     // Lazy / On-Demand TTS state (never initialized until user presses Listen)
     var tts: TextToSpeech? by remember { mutableStateOf(null) }
@@ -285,7 +353,76 @@ fun ReaderScreen(
     var pendingTtsArticle by remember { mutableStateOf<CleanArticle?>(null) }
     var pendingTtsAutoPlay by remember { mutableStateOf(false) }
 
-    val isBookmarked = appState.bookmarks.any { it.url == currentWebUrl || it.url == initialUrl }
+    val matchedBookmark = remember(appState.bookmarks, currentWebUrl, initialUrl) {
+        appState.bookmarks.firstOrNull { it.url == currentWebUrl || it.url == initialUrl }
+    }
+    val isBookmarked = matchedBookmark != null
+
+    fun saveSessionScrollOffset() {
+        if (!extractor.hasSubstantiveContent(cleanArticle)) return
+        val activeKey = currentWebUrl.ifBlank { initialUrl }
+        appRepo.readerSessionStateHolder.saveScrollOffset(activeKey, readerScrollState.value)
+        if (initialUrl.isNotBlank() && initialUrl != activeKey) {
+            appRepo.readerSessionStateHolder.saveScrollOffset(initialUrl, readerScrollState.value)
+        }
+    }
+
+    fun statusForPolicyDecision(decision: OfflineSaveDecision): OfflineSaveStatus = when (decision) {
+        OfflineSaveDecision.SKIP_WIFI_ONLY_ON_CELLULAR -> OfflineSaveStatus.SKIPPED_WIFI_ONLY
+        OfflineSaveDecision.SKIP_DATA_SAVER -> OfflineSaveStatus.SKIPPED_DATA_SAVER
+        OfflineSaveDecision.SKIP_MANUAL_AUTO_DOWNLOAD -> OfflineSaveStatus.SKIPPED_MANUAL
+        OfflineSaveDecision.SKIP_NO_NETWORK -> OfflineSaveStatus.SKIPPED_OFFLINE
+        OfflineSaveDecision.ALLOW -> OfflineSaveStatus.NONE
+    }
+
+    fun persistOfflineArticleIfNeeded(article: CleanArticle?, forceManual: Boolean = false) {
+        val cleanText = ArticleExtractor.extractSubstantiveOfflineText(article)
+        val currentlyBookmarked = appState.bookmarks.any {
+            it.url == currentWebUrl || it.url == initialUrl || (article != null && it.url == article.url)
+        }
+        if (!currentlyBookmarked) {
+            if (forceManual) {
+                pendingManualOfflineSave = false
+                offlineSaveStatus = OfflineSaveStatus.FAILED
+            }
+            return
+        }
+        if (cleanText == null) {
+            if (forceManual) {
+                pendingManualOfflineSave = false
+                offlineSaveStatus = OfflineSaveStatus.FAILED
+                Toast.makeText(context, "অফলাইন সংরক্ষণ ব্যর্থ হয়েছে", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        if (!forceManual) {
+            val (connected, wifiOrUnmetered) = readNetworkStatus(context)
+            val decision = evaluateAutoOfflineSavePolicy(
+                offlineMode = appState.offlineMode,
+                dataSaverMode = appState.dataSaverMode,
+                isConnected = connected,
+                isWifiOrUnmetered = wifiOrUnmetered
+            )
+            if (decision != OfflineSaveDecision.ALLOW) {
+                val existingValid = ArticleExtractor.hasValidOfflineContent(matchedBookmark?.offlineContent)
+                offlineSaveStatus = if (existingValid) OfflineSaveStatus.SAVED else statusForPolicyDecision(decision)
+                return
+            }
+        }
+        val targetUrl = article?.url?.takeIf { it.isNotBlank() } ?: currentWebUrl
+        val saved = appRepo.saveBookmarkOfflineContent(targetUrl, cleanText, initialUrl)
+        if (saved) {
+            offlineSaveStatus = OfflineSaveStatus.SAVED
+            pendingManualOfflineSave = false
+            if (forceManual) {
+                Toast.makeText(context, "অফলাইনে সংরক্ষিত হয়েছে", Toast.LENGTH_SHORT).show()
+            }
+        } else if (forceManual) {
+            offlineSaveStatus = OfflineSaveStatus.FAILED
+            pendingManualOfflineSave = false
+            Toast.makeText(context, "অফলাইন সংরক্ষণ ব্যর্থ হয়েছে", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     // Helper to extract live article content from the currently rendered WebView DOM
     // WebView calls remain strictly on the Main Thread; string decoding and HTML parsing run on Dispatchers.Default.
@@ -341,7 +478,9 @@ fun ReaderScreen(
                         if (domArticle != null && extractor.hasSubstantiveContent(domArticle)) {
                             extractionCoordinator.markSucceeded(liveUrl)
                             cleanArticle = domArticle
+                            isViewingOfflineCopy = false
                             isExtracting = false
+                            persistOfflineArticleIfNeeded(domArticle, forceManual = pendingManualOfflineSave)
                             onComplete?.invoke(domArticle)
                         } else {
                             // Bounded fallback: extract only cleaned article/main/body markup (<=180 KB),
@@ -369,17 +508,29 @@ fun ReaderScreen(
                                             if (parsed != null && (extractor.hasSubstantiveContent(parsed) || cleanArticle == null)) {
                                                 if (extractor.hasSubstantiveContent(parsed)) {
                                                     extractionCoordinator.markSucceeded(liveUrl)
+                                                    isViewingOfflineCopy = false
                                                 }
                                                 cleanArticle = parsed
                                             }
                                             extractionCoordinator.finishLiveDomExtraction(liveUrl)
                                             isExtracting = false
+                                            if (extractor.hasSubstantiveContent(cleanArticle)) {
+                                                persistOfflineArticleIfNeeded(cleanArticle, forceManual = pendingManualOfflineSave)
+                                            } else if (pendingManualOfflineSave) {
+                                                pendingManualOfflineSave = false
+                                                offlineSaveStatus = OfflineSaveStatus.FAILED
+                                                Toast.makeText(context, "অফলাইন সংরক্ষণ ব্যর্থ হয়েছে", Toast.LENGTH_SHORT).show()
+                                            }
                                             onComplete?.invoke(cleanArticle)
                                         }
                                     } catch (_: Exception) {
                                         withContext(Dispatchers.Main) {
                                             extractionCoordinator.finishLiveDomExtraction(liveUrl)
                                             isExtracting = false
+                                            if (pendingManualOfflineSave) {
+                                                pendingManualOfflineSave = false
+                                                offlineSaveStatus = OfflineSaveStatus.FAILED
+                                            }
                                             onComplete?.invoke(cleanArticle)
                                         }
                                     }
@@ -391,10 +542,70 @@ fun ReaderScreen(
                     withContext(Dispatchers.Main) {
                         extractionCoordinator.finishLiveDomExtraction(liveUrl)
                         isExtracting = false
+                        if (pendingManualOfflineSave) {
+                            pendingManualOfflineSave = false
+                            offlineSaveStatus = OfflineSaveStatus.FAILED
+                        }
                         onComplete?.invoke(cleanArticle)
                     }
                 }
             }
+        }
+    }
+
+    fun triggerManualOfflineSave() {
+        val resolvedTitle = cleanArticle?.title
+            ?.takeIf { !ArticleExtractor.isGenericGoogleTitle(it) && it.isNotBlank() }
+            ?: fallbackHeadline
+        val currentBookmarked = appState.bookmarks.any { it.url == currentWebUrl || it.url == initialUrl }
+        if (!currentBookmarked) {
+            val cleanText = ArticleExtractor.extractSubstantiveOfflineText(cleanArticle)
+            appRepo.addBookmark(
+                Bookmark(
+                    url = currentWebUrl,
+                    title = resolvedTitle,
+                    paperUrl = paper.url,
+                    savedAt = System.currentTimeMillis(),
+                    folder = "পরে পড়ব",
+                    offlineContent = cleanText
+                )
+            )
+            if (cleanText != null) {
+                offlineSaveStatus = OfflineSaveStatus.SAVED
+                pendingManualOfflineSave = false
+                Toast.makeText(context, "বুকমার্ক ও অফলাইনে সংরক্ষিত হয়েছে", Toast.LENGTH_SHORT).show()
+                return
+            }
+        }
+
+        if (extractor.hasSubstantiveContent(cleanArticle)) {
+            persistOfflineArticleIfNeeded(cleanArticle, forceManual = true)
+            return
+        }
+
+        val (connected, _) = readNetworkStatus(context)
+        if (!connected) {
+            offlineSaveStatus = OfflineSaveStatus.FAILED
+            pendingManualOfflineSave = false
+            Toast.makeText(context, "ইন্টারনেট সংযোগ না থাকায় অফলাইন সংরক্ষণ ব্যর্থ", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        offlineSaveStatus = OfflineSaveStatus.SAVING
+        pendingManualOfflineSave = true
+        if (!currentWebUrl.contains("news.google.com")) {
+            scope.launch {
+                val extracted = extractor.extractArticle(currentWebUrl, fallbackHeadline, paper.bn)
+                if (extractor.hasSubstantiveContent(extracted)) {
+                    cleanArticle = extracted
+                    extractionCoordinator.markSucceeded(currentWebUrl)
+                    persistOfflineArticleIfNeeded(extracted, forceManual = true)
+                } else {
+                    extractLiveFromWebView(webViewRef, forceRefresh = true)
+                }
+            }
+        } else {
+            extractLiveFromWebView(webViewRef, forceRefresh = true)
         }
     }
 
@@ -594,6 +805,7 @@ fun ReaderScreen(
     // Dispose TTS & stop WebView cleanly on screen exit
     DisposableEffect(Unit) {
         onDispose {
+            saveSessionScrollOffset()
             liveDomExtractionJob?.cancel()
             delayedPageFinishedJob?.cancel()
             ttsPlaybackJob?.cancel()
@@ -608,6 +820,37 @@ fun ReaderScreen(
                     tts?.shutdown()
                 } catch (_: Exception) {}
                 tts = null
+            }
+        }
+    }
+
+    // Continuously persist session scroll position for Clean Reader continuity
+    LaunchedEffect(readerScrollState, currentWebUrl, isCleanReaderMode) {
+        snapshotFlow { readerScrollState.value }
+            .collect {
+                if (isCleanReaderMode && extractor.hasSubstantiveContent(cleanArticle)) {
+                    saveSessionScrollOffset()
+                }
+            }
+    }
+
+    // Restore Clean Reader scroll position when switching back or reopening the article in-session
+    LaunchedEffect(currentWebUrl, isCleanReaderMode, isExtracting, cleanArticle) {
+        if (!isCleanReaderMode) {
+            restoredScrollKey = ""
+        } else if (!isExtracting && extractor.hasSubstantiveContent(cleanArticle)) {
+            val activeKey = currentWebUrl.ifBlank { initialUrl }
+            if (restoredScrollKey != activeKey) {
+                val savedOffset = appRepo.readerSessionStateHolder.getScrollOffset(activeKey)
+                    .takeIf { it > 0 }
+                    ?: appRepo.readerSessionStateHolder.getScrollOffset(initialUrl)
+                if (savedOffset > 0) {
+                    yield()
+                    if (readerScrollState.maxValue > 0) {
+                        readerScrollState.scrollTo(savedOffset.coerceAtMost(readerScrollState.maxValue))
+                    }
+                }
+                restoredScrollKey = activeKey
             }
         }
     }
@@ -648,15 +891,28 @@ fun ReaderScreen(
             cleanArticle = null
             summaryBullets = emptyList()
             summaryArticleUrl = ""
+            restoredScrollKey = ""
+            isViewingOfflineCopy = false
+            forceLiveRefreshNonce = 0
+            pendingManualOfflineSave = false
             isExtracting = true
             currentWebUrl = initialUrl
-            isRedirectingGoogleNews = initialUrl.contains("news.google.com")
+            val newHasOffline = appRepo.state.value.bookmarks.any {
+                it.url == initialUrl && ArticleExtractor.hasValidOfflineContent(it.offlineContent)
+            }
+            if (newHasOffline) {
+                isCleanReaderMode = true
+                offlineSaveStatus = OfflineSaveStatus.SAVED
+            } else {
+                offlineSaveStatus = OfflineSaveStatus.NONE
+            }
+            isRedirectingGoogleNews = initialUrl.contains("news.google.com") && !newHasOffline
             webViewRef?.loadUrl(initialUrl)
         }
     }
 
-    // Extract clean article via HTTP when URL changes (for direct non-Google News URLs or offline bookmarks)
-    LaunchedEffect(currentWebUrl) {
+    // Extract clean article via offline bookmark first, then HTTP when URL changes or user forces refresh
+    LaunchedEffect(currentWebUrl, forceLiveRefreshNonce) {
         val requestVersion = extractionCoordinator.onUrlChanged(currentWebUrl)
         liveDomExtractionJob?.cancel()
         delayedPageFinishedJob?.cancel()
@@ -670,24 +926,30 @@ fun ReaderScreen(
             summaryArticleUrl = ""
         }
 
-        val savedOffline = appState.bookmarks.firstOrNull {
+        val currentBookmark = appRepo.state.value.bookmarks.firstOrNull {
             it.url == currentWebUrl || it.url == initialUrl
-        }?.offlineContent
-
-        if (!savedOffline.isNullOrEmpty()) {
-            val offlineArticle = CleanArticle(
-                title = fallbackHeadline,
+        }
+        val offlineArticle = if (forceLiveRefreshNonce == 0) {
+            ArticleExtractor.buildOfflineCleanArticle(
+                savedText = currentBookmark?.offlineContent,
+                title = currentBookmark?.title?.takeIf { it.isNotBlank() } ?: fallbackHeadline,
                 source = paper.bn,
-                url = currentWebUrl,
-                leadImageUrl = null,
-                paragraphs = savedOffline.split("\n\n").filter { it.isNotBlank() },
-                plainText = savedOffline
+                url = currentBookmark?.url ?: currentWebUrl
             )
+        } else {
+            null
+        }
+
+        if (offlineArticle != null) {
             extractionCoordinator.markSucceeded(currentWebUrl)
             cleanArticle = offlineArticle
+            isViewingOfflineCopy = true
             isExtracting = false
+            offlineSaveStatus = OfflineSaveStatus.SAVED
+            isRedirectingGoogleNews = false
         } else if (!currentWebUrl.contains("news.google.com")) {
-            if (extractionCoordinator.hasSubstantiveResultFor(currentWebUrl) &&
+            if (forceLiveRefreshNonce == 0 &&
+                extractionCoordinator.hasSubstantiveResultFor(currentWebUrl) &&
                 cleanArticle?.url == currentWebUrl &&
                 extractor.hasSubstantiveContent(cleanArticle)
             ) {
@@ -695,20 +957,44 @@ fun ReaderScreen(
                 return@LaunchedEffect
             }
 
-            isExtracting = !extractor.hasSubstantiveContent(cleanArticle) || cleanArticle?.url != currentWebUrl
+            isExtracting = forceLiveRefreshNonce > 0 || !extractor.hasSubstantiveContent(cleanArticle) || cleanArticle?.url != currentWebUrl
             val extracted = extractor.extractArticle(currentWebUrl, fallbackHeadline, paper.bn)
             if (!extractionCoordinator.isCurrent(requestVersion, currentWebUrl)) {
                 return@LaunchedEffect
             }
             if (extractor.hasSubstantiveContent(extracted)) {
                 extractionCoordinator.markSucceeded(currentWebUrl)
-            }
-            if (!extractor.hasSubstantiveContent(cleanArticle) || cleanArticle?.url != currentWebUrl) {
                 cleanArticle = extracted
-            }
-            isExtracting = false
-            if (isBookmarked && extractor.hasSubstantiveContent(cleanArticle)) {
-                appRepo.saveBookmarkOfflineContent(currentWebUrl, (cleanArticle ?: extracted).plainText)
+                isViewingOfflineCopy = false
+                isExtracting = false
+                persistOfflineArticleIfNeeded(extracted, forceManual = pendingManualOfflineSave)
+            } else {
+                val fallbackOffline = if (forceLiveRefreshNonce > 0) {
+                    ArticleExtractor.buildOfflineCleanArticle(
+                        savedText = currentBookmark?.offlineContent,
+                        title = currentBookmark?.title?.takeIf { it.isNotBlank() } ?: fallbackHeadline,
+                        source = paper.bn,
+                        url = currentBookmark?.url ?: currentWebUrl
+                    )
+                } else {
+                    null
+                }
+                if (fallbackOffline != null) {
+                    cleanArticle = fallbackOffline
+                    isViewingOfflineCopy = true
+                    isExtracting = false
+                    Toast.makeText(context, "লাইভ পাতা লোড করা যায়নি, অফলাইন কপি দেখানো হচ্ছে", Toast.LENGTH_SHORT).show()
+                } else {
+                    if (!extractor.hasSubstantiveContent(cleanArticle) || cleanArticle?.url != currentWebUrl) {
+                        cleanArticle = extracted
+                    }
+                    isViewingOfflineCopy = false
+                    isExtracting = false
+                    if (pendingManualOfflineSave && webViewRef == null) {
+                        pendingManualOfflineSave = false
+                        offlineSaveStatus = OfflineSaveStatus.FAILED
+                    }
+                }
             }
         } else {
             cleanArticle = extractor.extractArticle(currentWebUrl, fallbackHeadline, paper.bn)
@@ -734,6 +1020,7 @@ fun ReaderScreen(
     }
 
     BackHandler {
+        saveSessionScrollOffset()
         val wv = webViewRef
         if (!isCleanReaderMode && wv != null && wv.canGoBack()) {
             val backList = wv.copyBackForwardList()
@@ -747,8 +1034,7 @@ fun ReaderScreen(
         onBack()
     }
 
-    // Scroll state & reading progress for Clean Reader Mode
-    val readerScrollState = rememberScrollState()
+    // Reading progress for Clean Reader Mode
     val readingProgress by remember {
         derivedStateOf {
             val max = readerScrollState.maxValue
@@ -760,15 +1046,21 @@ fun ReaderScreen(
         label = "readingProgress"
     )
 
-    val readerBgColor = when (readerThemeStyle) {
-        "amoled" -> AmoledBackground
-        "sepia" -> SepiaBackground
+    val isDarkReaderSurface = readerNightMode || readerThemeStyle == "amoled" || MaterialTheme.colorScheme.background.luminance() < 0.5f
+
+    val readerBgColor = when {
+        readerThemeStyle == "amoled" -> AmoledBackground
+        readerNightMode && readerThemeStyle == "sepia" -> Color(0xFF1F1A14)
+        readerNightMode -> Color(0xFF121416)
+        readerThemeStyle == "sepia" -> SepiaBackground
         else -> MaterialTheme.colorScheme.background
     }
 
-    val readerTextColor = when (readerThemeStyle) {
-        "amoled" -> Color.White
-        "sepia" -> SepiaText
+    val readerTextColor = when {
+        readerThemeStyle == "amoled" -> Color.White
+        readerNightMode && readerThemeStyle == "sepia" -> Color(0xFFEAE1D3)
+        readerNightMode -> Color(0xFFECEFF1)
+        readerThemeStyle == "sepia" -> SepiaText
         else -> MaterialTheme.colorScheme.onBackground
     }
 
@@ -837,11 +1129,14 @@ fun ReaderScreen(
                 navigationIcon = {
                     IconButton(
                         onClick = {
+                            saveSessionScrollOffset()
                             tts?.stop()
                             onBack()
                         },
                         interactionSource = backInteraction,
-                        modifier = Modifier.pressScaleEffect(backInteraction, pressedScale = 0.90f)
+                        modifier = Modifier
+                            .testTag("reader_back_button")
+                            .pressScaleEffect(backInteraction, pressedScale = 0.90f)
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "ফিরে যান")
                     }
@@ -855,7 +1150,8 @@ fun ReaderScreen(
                             if (nextState) {
                                 extractLiveFromWebView(webViewRef)
                             }
-                        }
+                        },
+                        modifier = Modifier.testTag("reader_topbar_summary_button")
                     ) {
                         Icon(
                             imageVector = Icons.Filled.AutoAwesome,
@@ -868,12 +1164,16 @@ fun ReaderScreen(
                     IconButton(
                         onClick = {
                             val switchingToClean = !isCleanReaderMode
+                            if (!switchingToClean) {
+                                saveSessionScrollOffset()
+                            }
                             isCleanReaderMode = switchingToClean
                             appRepo.setPreferCleanReader(switchingToClean)
-                            if (switchingToClean) {
+                            if (switchingToClean && !isViewingOfflineCopy) {
                                 extractLiveFromWebView(webViewRef)
                             }
-                        }
+                        },
+                        modifier = Modifier.testTag("reader_mode_toggle_button")
                     ) {
                         Icon(
                             imageVector = if (isCleanReaderMode) Icons.Outlined.Language else Icons.Outlined.MenuBook,
@@ -898,7 +1198,8 @@ fun ReaderScreen(
                             } else if (!openingControls) {
                                 pendingTtsAutoPlay = false
                             }
-                        }
+                        },
+                        modifier = Modifier.testTag("reader_tts_button")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.VolumeUp,
@@ -907,32 +1208,62 @@ fun ReaderScreen(
                         )
                     }
 
-                    // Bookmark toggle with subtle scale + icon state transition
+                    // Bookmark toggle with validated offline caching & policy transparency
                     IconButton(
                         onClick = {
                             bookmarkPulse = true
                             if (isBookmarked) {
                                 appRepo.removeBookmark(currentWebUrl)
                                 appRepo.removeBookmark(initialUrl)
+                                offlineSaveStatus = OfflineSaveStatus.NONE
+                                pendingManualOfflineSave = false
+                                isViewingOfflineCopy = false
                                 Toast.makeText(context, "বুকমার্ক সরানো হয়েছে", Toast.LENGTH_SHORT).show()
                             } else {
                                 val resolvedTitle = cleanArticle?.title
-                                    ?.takeIf { !it.equals("Google News", ignoreCase = true) }
+                                    ?.takeIf { !ArticleExtractor.isGenericGoogleTitle(it) && it.isNotBlank() }
                                     ?: fallbackHeadline
+                                val substantiveText = ArticleExtractor.extractSubstantiveOfflineText(cleanArticle)
+                                val (connected, wifiOrUnmetered) = readNetworkStatus(context)
+                                val policy = evaluateAutoOfflineSavePolicy(
+                                    offlineMode = appState.offlineMode,
+                                    dataSaverMode = appState.dataSaverMode,
+                                    isConnected = connected,
+                                    isWifiOrUnmetered = wifiOrUnmetered
+                                )
+                                val allowAutoOffline = (policy == OfflineSaveDecision.ALLOW)
+                                val initialOfflineToSave = if (allowAutoOffline) substantiveText else null
                                 val b = Bookmark(
                                     url = currentWebUrl,
                                     title = resolvedTitle,
                                     paperUrl = paper.url,
                                     savedAt = System.currentTimeMillis(),
                                     folder = "পরে পড়ব",
-                                    offlineContent = cleanArticle?.plainText
+                                    offlineContent = initialOfflineToSave
                                 )
                                 appRepo.addBookmark(b)
-                                Toast.makeText(context, "বুকমার্ক ও অফলাইনে সেভ হয়েছে", Toast.LENGTH_SHORT).show()
+                                when {
+                                    initialOfflineToSave != null -> {
+                                        offlineSaveStatus = OfflineSaveStatus.SAVED
+                                        Toast.makeText(context, "বুকমার্ক ও অফলাইনে সংরক্ষিত হয়েছে", Toast.LENGTH_SHORT).show()
+                                    }
+                                    allowAutoOffline -> {
+                                        offlineSaveStatus = OfflineSaveStatus.SAVING
+                                        Toast.makeText(context, "বুকমার্ক সেভ হয়েছে, অফলাইন কপি তৈরি হচ্ছে...", Toast.LENGTH_SHORT).show()
+                                        if (!currentWebUrl.contains("news.google.com")) {
+                                            extractLiveFromWebView(webViewRef)
+                                        }
+                                    }
+                                    else -> {
+                                        offlineSaveStatus = statusForPolicyDecision(policy)
+                                        Toast.makeText(context, "বুকমার্ক সেভ হয়েছে", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
                             }
                         },
                         interactionSource = bookmarkInteraction,
                         modifier = Modifier
+                            .testTag("reader_bookmark_button")
                             .pressScaleEffect(bookmarkInteraction, pressedScale = 0.88f)
                             .graphicsLayer {
                                 scaleX = bookmarkScale
@@ -989,11 +1320,14 @@ fun ReaderScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(10.dp))
+                                .testTag("reader_tab_clean")
                                 .clickable {
                                     if (!isCleanReaderMode) {
                                         isCleanReaderMode = true
                                         appRepo.setPreferCleanReader(true)
-                                        extractLiveFromWebView(webViewRef)
+                                        if (!isViewingOfflineCopy) {
+                                            extractLiveFromWebView(webViewRef)
+                                        }
                                     }
                                 },
                             shape = RoundedCornerShape(10.dp),
@@ -1041,8 +1375,10 @@ fun ReaderScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(10.dp))
+                                .testTag("reader_tab_website")
                                 .clickable {
                                     if (isCleanReaderMode) {
+                                        saveSessionScrollOffset()
                                         isCleanReaderMode = false
                                         appRepo.setPreferCleanReader(false)
                                     }
@@ -1091,14 +1427,14 @@ fun ReaderScreen(
                 }
 
                 // Subtle reading progress indicator bar at the top of Reader Mode
-                if (isCleanReaderMode && !isExtracting && cleanArticle != null) {
+                if (isCleanReaderMode && !isExtracting && extractor.hasSubstantiveContent(cleanArticle)) {
                     LinearProgressIndicator(
                         progress = { animatedReadingProgress },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(2.5.dp),
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.88f),
-                        trackColor = if (readerThemeStyle == "amoled") Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                        trackColor = if (isDarkReaderSurface) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
                         strokeCap = StrokeCap.Round
                     )
                 }
@@ -1393,12 +1729,13 @@ fun ReaderScreen(
                                             }
 
                                             // Only extract if this URL has not already produced substantive content
-                                            if (!extractionCoordinator.hasSubstantiveResultFor(resolvedUrl)) {
+                                            // and we are not deliberately showing an offline saved copy.
+                                            if (!isViewingOfflineCopy && !extractionCoordinator.hasSubstantiveResultFor(resolvedUrl)) {
                                                 extractLiveFromWebView(view)
                                                 delayedPageFinishedJob?.cancel()
                                                 delayedPageFinishedJob = scope.launch {
                                                     delay(1400L)
-                                                    if (!extractionCoordinator.hasSubstantiveResultFor(resolvedUrl)) {
+                                                    if (!isViewingOfflineCopy && !extractionCoordinator.hasSubstantiveResultFor(resolvedUrl)) {
                                                         extractLiveFromWebView(view)
                                                     }
                                                 }
@@ -1420,7 +1757,7 @@ fun ReaderScreen(
                                         }
 
                                         // Inject night mode or safe ad hiding if enabled
-                                        if (appState.readerNight) {
+                                        if (readerNightMode) {
                                             view?.evaluateJavascript(
                                                 "(function() {" +
                                                     "if (document.documentElement) document.documentElement.style.filter = 'invert(1) hue-rotate(180deg)';" +
@@ -1479,6 +1816,7 @@ fun ReaderScreen(
                     // CLEAN READER MODE OVERLAY
                     if (isCleanReaderMode) {
                         val cleanOverlayInteraction = remember { MutableInteractionSource() }
+                        val hasSubstantiveBody = extractor.hasSubstantiveContent(cleanArticle)
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -1489,7 +1827,7 @@ fun ReaderScreen(
                                     onClick = {}
                                 )
                         ) {
-                            if (isExtracting && (cleanArticle == null || currentWebUrl.contains("news.google.com"))) {
+                            if (isExtracting && !hasSubstantiveBody) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     com.potrikaghor.ui.components.BrandedLoadingIndicator(
                                         message = "আপনার খবর সাজানো হচ্ছে...",
@@ -1498,32 +1836,34 @@ fun ReaderScreen(
                                         logoSize = 74.dp
                                     )
                                 }
-                            } else if (cleanArticle != null && (cleanArticle!!.paragraphs.isNotEmpty() || cleanArticle!!.title.isNotBlank())) {
+                            } else if (hasSubstantiveBody && cleanArticle != null) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .verticalScroll(readerScrollState)
                                         .padding(horizontal = 20.dp, vertical = 14.dp)
                                 ) {
-                                    // Quick control pill: Font size & AI summary button
-                                    Row(
+                                    // Comfort & action controls: Summary, Font size, Line spacing, Night mode & Manual Offline Save
+                                    FlowRow(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Surface(
-                                            modifier = Modifier.clickable {
-                                                val next = !showAiSummary
-                                                showAiSummary = next
-                                                if (next) {
-                                                    extractLiveFromWebView(webViewRef)
-                                                }
-                                            },
+                                            modifier = Modifier
+                                                .testTag("reader_summary_button")
+                                                .clickable {
+                                                    val next = !showAiSummary
+                                                    showAiSummary = next
+                                                    if (next) {
+                                                        extractLiveFromWebView(webViewRef)
+                                                    }
+                                                },
                                             shape = RoundedCornerShape(12.dp),
                                             color = MaterialTheme.colorScheme.primaryContainer
                                         ) {
                                             Row(
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Icon(
@@ -1542,6 +1882,47 @@ fun ReaderScreen(
                                             }
                                         }
 
+                                        // Manual Offline Save pill if not yet saved offline
+                                        if (offlineSaveStatus != OfflineSaveStatus.SAVED) {
+                                            Surface(
+                                                modifier = Modifier
+                                                    .testTag("reader_offline_save_button")
+                                                    .clickable(enabled = offlineSaveStatus != OfflineSaveStatus.SAVING) {
+                                                        triggerManualOfflineSave()
+                                                    },
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = if (isDarkReaderSurface) {
+                                                    Color.White.copy(alpha = 0.08f)
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                                }
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(
+                                                        Icons.Outlined.CloudDownload,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(15.dp),
+                                                        tint = readerTextColor.copy(alpha = 0.85f)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(5.dp))
+                                                    Text(
+                                                        text = if (offlineSaveStatus == OfflineSaveStatus.SAVING) {
+                                                            "সংরক্ষণ হচ্ছে..."
+                                                        } else {
+                                                            "অফলাইনে সেভ"
+                                                        },
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = readerTextColor,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        // Font Size controls
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             IconButton(
                                                 onClick = {
@@ -1549,7 +1930,10 @@ fun ReaderScreen(
                                                         readerFontSize -= 2
                                                         appRepo.setArticleFontSize(readerFontSize)
                                                     }
-                                                }
+                                                },
+                                                modifier = Modifier
+                                                    .size(40.dp)
+                                                    .testTag("reader_font_decrease")
                                             ) {
                                                 Text("A-", fontWeight = FontWeight.Bold, color = readerTextColor)
                                             }
@@ -1564,9 +1948,214 @@ fun ReaderScreen(
                                                         readerFontSize += 2
                                                         appRepo.setArticleFontSize(readerFontSize)
                                                     }
-                                                }
+                                                },
+                                                modifier = Modifier
+                                                    .size(40.dp)
+                                                    .testTag("reader_font_increase")
                                             ) {
                                                 Text("A+", fontWeight = FontWeight.Bold, color = readerTextColor)
+                                            }
+                                        }
+
+                                        // Line height cycle pill
+                                        val lineHeightSteps = listOf(1.5f, 1.7f, 1.9f, 2.1f)
+                                        Surface(
+                                            modifier = Modifier
+                                                .testTag("reader_line_height_button")
+                                                .clickable {
+                                                    val currentIdx = lineHeightSteps.indexOfFirst { kotlin.math.abs(it - readerLineHeight) < 0.12f }
+                                                    val nextHeight = lineHeightSteps[(currentIdx + 1) % lineHeightSteps.size]
+                                                    readerLineHeight = nextHeight
+                                                    appRepo.setArticleLineHeight(nextHeight)
+                                                },
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = if (isDarkReaderSurface) {
+                                                Color.White.copy(alpha = 0.08f)
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                            }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    Icons.Outlined.FormatLineSpacing,
+                                                    contentDescription = "লাইনের ফাঁক পরিবর্তন করুন",
+                                                    modifier = Modifier.size(15.dp),
+                                                    tint = readerTextColor.copy(alpha = 0.85f)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    text = "${String.format(Locale.US, "%.1f", readerLineHeight)}x",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = readerTextColor,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                        }
+
+                                        // Reader Night toggle pill
+                                        Surface(
+                                            modifier = Modifier
+                                                .testTag("reader_night_toggle")
+                                                .clickable {
+                                                    val nextNight = !readerNightMode
+                                                    readerNightMode = nextNight
+                                                    appRepo.setReaderNight(nextNight)
+                                                },
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = if (readerNightMode) {
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
+                                            } else if (isDarkReaderSurface) {
+                                                Color.White.copy(alpha = 0.08f)
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                            }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (readerNightMode) Icons.Filled.DarkMode else Icons.Outlined.LightMode,
+                                                    contentDescription = if (readerNightMode) "দিনের মোড" else "রাতের মোড",
+                                                    modifier = Modifier.size(15.dp),
+                                                    tint = if (readerNightMode) MaterialTheme.colorScheme.primary else readerTextColor.copy(alpha = 0.85f)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    text = if (readerNightMode) "রাত" else "আলো",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = readerTextColor,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    // Offline Copy Indicator / Save Policy Feedback Strip
+                                    if (isViewingOfflineCopy || (isBookmarked && offlineSaveStatus != OfflineSaveStatus.NONE) || offlineSaveStatus == OfflineSaveStatus.FAILED || offlineSaveStatus == OfflineSaveStatus.SAVING) {
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        val isPositiveStatus = isViewingOfflineCopy || offlineSaveStatus == OfflineSaveStatus.SAVED
+                                        val isErrorStatus = offlineSaveStatus == OfflineSaveStatus.FAILED
+                                        val stripBg = when {
+                                            isPositiveStatus -> BrandGreen.copy(alpha = if (isDarkReaderSurface) 0.22f else 0.11f)
+                                            isErrorStatus -> MaterialTheme.colorScheme.error.copy(alpha = if (isDarkReaderSurface) 0.22f else 0.11f)
+                                            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDarkReaderSurface) 0.18f else 0.55f)
+                                        }
+                                        val stripContentColor = when {
+                                            isPositiveStatus -> if (isDarkReaderSurface) Color(0xFF7BE0AD) else BrandGreen
+                                            isErrorStatus -> MaterialTheme.colorScheme.error
+                                            else -> readerTextColor.copy(alpha = 0.85f)
+                                        }
+                                        val statusLabel = when {
+                                            offlineSaveStatus == OfflineSaveStatus.SAVING -> "অফলাইনে সংরক্ষণ হচ্ছে..."
+                                            isViewingOfflineCopy -> "অফলাইন কপি থেকে পড়ছেন"
+                                            offlineSaveStatus == OfflineSaveStatus.SAVED -> "অফলাইনে সংরক্ষিত"
+                                            offlineSaveStatus == OfflineSaveStatus.SKIPPED_WIFI_ONLY -> "শুধু Wi-Fi মোডে অটো সেভ বন্ধ"
+                                            offlineSaveStatus == OfflineSaveStatus.SKIPPED_DATA_SAVER -> "ডেটা সেভার চালু থাকায় অটো সেভ স্থগিত"
+                                            offlineSaveStatus == OfflineSaveStatus.SKIPPED_MANUAL -> "ম্যানুয়াল অফলাইন মোড চালু"
+                                            offlineSaveStatus == OfflineSaveStatus.SKIPPED_OFFLINE -> "ইন্টারনেট না থাকায় সেভ করা যায়নি"
+                                            offlineSaveStatus == OfflineSaveStatus.FAILED -> "অফলাইন সংরক্ষণ ব্যর্থ"
+                                            else -> ""
+                                        }
+                                        if (statusLabel.isNotEmpty()) {
+                                            Surface(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("reader_offline_status_banner"),
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = stripBg
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.weight(1f),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = if (isPositiveStatus) Icons.Filled.OfflinePin else Icons.Outlined.CloudDownload,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(16.dp),
+                                                            tint = stripContentColor
+                                                        )
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        Text(
+                                                            text = statusLabel,
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = stripContentColor,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+
+                                                    if (isViewingOfflineCopy && !currentWebUrl.contains("news.google.com")) {
+                                                        Surface(
+                                                            modifier = Modifier
+                                                                .clip(CircleShape)
+                                                                .testTag("reader_refresh_live_button")
+                                                                .clickable {
+                                                                    val (connected, _) = readNetworkStatus(context)
+                                                                    if (!connected) {
+                                                                        Toast.makeText(context, "ইন্টারনেট সংযোগ নেই", Toast.LENGTH_SHORT).show()
+                                                                    } else {
+                                                                        isViewingOfflineCopy = false
+                                                                        isExtracting = true
+                                                                        forceLiveRefreshNonce++
+                                                                        webViewRef?.reload()
+                                                                    }
+                                                                },
+                                                            color = stripContentColor.copy(alpha = 0.16f)
+                                                        ) {
+                                                            Row(
+                                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                                                verticalAlignment = Alignment.CenterVertically
+                                                            ) {
+                                                                Icon(
+                                                                    Icons.Filled.Refresh,
+                                                                    contentDescription = "লাইভ পাতা রিফ্রেশ",
+                                                                    modifier = Modifier.size(14.dp),
+                                                                    tint = stripContentColor
+                                                                )
+                                                                Spacer(modifier = Modifier.width(4.dp))
+                                                                Text(
+                                                                    text = "লাইভ রিফ্রেশ",
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = stripContentColor,
+                                                                    fontWeight = FontWeight.Bold
+                                                                )
+                                                            }
+                                                        }
+                                                    } else if (offlineSaveStatus == OfflineSaveStatus.SKIPPED_WIFI_ONLY ||
+                                                        offlineSaveStatus == OfflineSaveStatus.SKIPPED_DATA_SAVER ||
+                                                        offlineSaveStatus == OfflineSaveStatus.SKIPPED_MANUAL ||
+                                                        offlineSaveStatus == OfflineSaveStatus.SKIPPED_OFFLINE ||
+                                                        offlineSaveStatus == OfflineSaveStatus.FAILED
+                                                    ) {
+                                                        Surface(
+                                                            modifier = Modifier
+                                                                .clip(CircleShape)
+                                                                .testTag("reader_manual_save_action")
+                                                                .clickable { triggerManualOfflineSave() },
+                                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                                        ) {
+                                                            Text(
+                                                                text = if (offlineSaveStatus == OfflineSaveStatus.FAILED) "আবার চেষ্টা" else "সেভ করুন",
+                                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = MaterialTheme.colorScheme.primary,
+                                                                fontWeight = FontWeight.Bold
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -1575,7 +2164,7 @@ fun ReaderScreen(
 
                                     // Article Headline
                                     Text(
-                                        text = cleanArticle!!.title.takeIf { !it.equals("Google News", ignoreCase = true) }
+                                        text = cleanArticle!!.title.takeIf { !ArticleExtractor.isGenericGoogleTitle(it) }
                                             ?: fallbackHeadline,
                                         style = MaterialTheme.typography.headlineMedium.copy(
                                             fontFamily = FontFamily.Serif,
@@ -1598,7 +2187,7 @@ fun ReaderScreen(
                                         Text(
                                             text = " • ${BengaliUtils.bnToday()}",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = readerTextColor.copy(alpha = 0.68f)
                                         )
                                     }
 
@@ -1649,7 +2238,7 @@ fun ReaderScreen(
                                     )
                                     Spacer(modifier = Modifier.height(8.dp))
                                     Text(
-                                        text = "এই পাতাটির পূর্ণাঙ্গ লেখা সরাসরি মূল ওয়েবসাইটে পড়তে পারেন।",
+                                        text = "এই পাতাটির পূর্ণাঙ্গ লেখা সরাসরি মূল ওয়েবসাইটে পড়তে পারেন অথবা পুনরায় চেষ্টা করুন।",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = readerTextColor.copy(alpha = 0.78f)
                                     )
@@ -1658,7 +2247,8 @@ fun ReaderScreen(
                                         onClick = {
                                             isCleanReaderMode = false
                                             appRepo.setPreferCleanReader(false)
-                                        }
+                                        },
+                                        modifier = Modifier.testTag("reader_open_website_fallback")
                                     ) {
                                         Text("মূল ওয়েবসাইটে পড়ুন")
                                     }
@@ -1666,8 +2256,11 @@ fun ReaderScreen(
                                     TextButton(
                                         onClick = {
                                             isExtracting = true
+                                            forceLiveRefreshNonce++
+                                            webViewRef?.reload()
                                             extractLiveFromWebView(webViewRef, forceRefresh = true)
-                                        }
+                                        },
+                                        modifier = Modifier.testTag("reader_retry_extraction_button")
                                     ) {
                                         Text("আবার চেষ্টা করুন")
                                     }

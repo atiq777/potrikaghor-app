@@ -1629,4 +1629,37 @@ fun BrandedLoadingIndicator(
     )
 }
 
+/**
+ * Subtle, zero-blur "পঠিত" indicator badge for already-read articles across feeds.
+ */
+@Composable
+fun ReadStatusBadge(
+    modifier: Modifier = Modifier
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(colorScheme.onSurfaceVariant.copy(alpha = 0.12f))
+            .border(
+                width = 0.6.dp,
+                color = colorScheme.onSurfaceVariant.copy(alpha = 0.24f),
+                shape = CircleShape
+            )
+            .padding(horizontal = 6.dp, vertical = 1.5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "পঠিত",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 9.5.sp,
+                lineHeight = 12.sp
+            ),
+            color = colorScheme.onSurfaceVariant.copy(alpha = 0.88f),
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
+
 

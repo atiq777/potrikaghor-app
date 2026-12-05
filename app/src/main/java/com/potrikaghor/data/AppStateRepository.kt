@@ -6,6 +6,7 @@ import com.potrikaghor.model.Bookmark
 import com.potrikaghor.model.DefaultHomeCategories
 import com.potrikaghor.model.HomeCategoryPref
 import com.potrikaghor.model.HomeFeedMode
+import com.potrikaghor.model.LocalAreaAlertMode
 import com.potrikaghor.model.NewsItem
 import com.potrikaghor.model.Paper
 import com.potrikaghor.model.PinnedLocalArea
@@ -74,7 +75,11 @@ data class AppSettings(
     val primaryPinnedArea: PinnedLocalArea? = null,
     val secondaryPinnedAreas: List<PinnedLocalArea> = emptyList(),
     val localAreaFilterEnabled: Boolean = false,
-    val activeLocalAreaId: String? = null
+    val activeLocalAreaId: String? = null,
+    val localAreaAlertsEnabled: Boolean = false,
+    val localAreaAlertMode: LocalAreaAlertMode = LocalAreaAlertMode.DIGEST,
+    val localAreaAlertQuietHoursEnabled: Boolean = true,
+    val localAreaAlertDailyCap: Int = 2
 ) {
     fun allPinnedAreas(): List<PinnedLocalArea> {
         val seen = LinkedHashSet<String>()
@@ -204,6 +209,55 @@ class MyPapersPersistentStateHolder {
     }
 }
 
+enum class OfflineSaveDecision {
+    ALLOW,
+    SKIP_WIFI_ONLY_ON_CELLULAR,
+    SKIP_MANUAL_AUTO_DOWNLOAD,
+    SKIP_DATA_SAVER,
+    SKIP_NO_NETWORK
+}
+
+fun evaluateAutoOfflineSavePolicy(
+    offlineMode: String,
+    dataSaverMode: Boolean,
+    isConnected: Boolean,
+    isWifiOrUnmetered: Boolean
+): OfflineSaveDecision {
+    if (!isConnected) return OfflineSaveDecision.SKIP_NO_NETWORK
+    val normalizedMode = offlineMode.trim().lowercase()
+    return when (normalizedMode) {
+        "manual" -> OfflineSaveDecision.SKIP_MANUAL_AUTO_DOWNLOAD
+        "wifi_only" -> if (isWifiOrUnmetered) OfflineSaveDecision.ALLOW else OfflineSaveDecision.SKIP_WIFI_ONLY_ON_CELLULAR
+        "auto" -> if (dataSaverMode && !isWifiOrUnmetered) OfflineSaveDecision.SKIP_DATA_SAVER else OfflineSaveDecision.ALLOW
+        else -> if (isWifiOrUnmetered) OfflineSaveDecision.ALLOW else OfflineSaveDecision.SKIP_WIFI_ONLY_ON_CELLULAR
+    }
+}
+
+class ReaderSessionStateHolder {
+    private val scrollOffsetsByUrl = ConcurrentHashMap<String, Int>()
+
+    private fun normalizeKey(url: String): String = url.trim()
+
+    fun saveScrollOffset(url: String, scrollOffset: Int) {
+        val key = normalizeKey(url)
+        if (key.isEmpty()) return
+        if (scrollOffsetsByUrl.size >= 60 && !scrollOffsetsByUrl.containsKey(key)) {
+            scrollOffsetsByUrl.keys.firstOrNull()?.let { scrollOffsetsByUrl.remove(it) }
+        }
+        scrollOffsetsByUrl[key] = scrollOffset.coerceAtLeast(0)
+    }
+
+    fun getScrollOffset(url: String): Int {
+        val key = normalizeKey(url)
+        if (key.isEmpty()) return 0
+        return scrollOffsetsByUrl[key] ?: 0
+    }
+
+    fun clear() {
+        scrollOffsetsByUrl.clear()
+    }
+}
+
 private const val MAX_SECONDARY_PINNED_AREAS = 4
 
 class AppStateRepository(
@@ -235,6 +289,7 @@ class AppStateRepository(
     val isReady: StateFlow<Boolean> = _isReady.asStateFlow()
 
     val myPapersStateHolder = MyPapersPersistentStateHolder()
+    val readerSessionStateHolder = ReaderSessionStateHolder()
 
     init {
         loadFromPrefs()
@@ -271,7 +326,13 @@ class AppStateRepository(
 
         val bookmarks = try {
             val raw = prefs.getString("bookmarks_json", null)
-            if (!raw.isNullOrEmpty()) json.decodeFromString<List<Bookmark>>(raw) else emptyList()
+            if (!raw.isNullOrEmpty()) {
+                json.decodeFromString<List<Bookmark>>(raw).map { b ->
+                    b.copy(offlineContent = ArticleExtractor.sanitizeOfflineArticleText(b.offlineContent))
+                }
+            } else {
+                emptyList()
+            }
         } catch (_: Exception) {
             emptyList()
         }
@@ -401,6 +462,16 @@ class AppStateRepository(
             ?: resolvedPrimary?.id
         val localAreaFilterEnabled =
             prefs.getBoolean("local_area_filter_enabled", false) && resolvedPrimary != null
+        val localAreaAlertsEnabled =
+            prefs.getBoolean("local_area_alerts_enabled", false) && resolvedPrimary != null
+        val localAreaAlertMode = try {
+            val rawAlertMode = prefs.getString("local_area_alert_mode", LocalAreaAlertMode.DIGEST.name)
+            if (!rawAlertMode.isNullOrBlank()) LocalAreaAlertMode.valueOf(rawAlertMode) else LocalAreaAlertMode.DIGEST
+        } catch (_: Exception) {
+            LocalAreaAlertMode.DIGEST
+        }
+        val localAreaAlertQuietHoursEnabled = prefs.getBoolean("local_area_alert_quiet_hours", true)
+        val localAreaAlertDailyCap = prefs.getInt("local_area_alert_daily_cap", 2).coerceIn(1, 4)
 
         synchronized(stateLock) {
             readArticlesLookupSet = readArticles.toHashSet()
@@ -441,7 +512,11 @@ class AppStateRepository(
                 primaryPinnedArea = resolvedPrimary,
                 secondaryPinnedAreas = resolvedSecondary,
                 localAreaFilterEnabled = localAreaFilterEnabled,
-                activeLocalAreaId = storedActiveAreaId
+                activeLocalAreaId = storedActiveAreaId,
+                localAreaAlertsEnabled = localAreaAlertsEnabled,
+                localAreaAlertMode = localAreaAlertMode,
+                localAreaAlertQuietHoursEnabled = localAreaAlertQuietHoursEnabled,
+                localAreaAlertDailyCap = localAreaAlertDailyCap
             )
         }
         _isReady.value = true
@@ -623,10 +698,13 @@ class AppStateRepository(
     fun isBookmarked(url: String): Boolean = _state.value.bookmarks.any { it.url == url }
 
     fun addBookmark(bookmark: Bookmark) {
+        val sanitized = bookmark.copy(
+            offlineContent = ArticleExtractor.sanitizeOfflineArticleText(bookmark.offlineContent)
+        )
         val cur = synchronized(stateLock) {
             val list = _state.value.bookmarks.toMutableList()
-            list.removeAll { it.url == bookmark.url }
-            list.add(0, bookmark)
+            list.removeAll { it.url == sanitized.url }
+            list.add(0, sanitized)
             _state.value = _state.value.copy(bookmarks = list)
             list
         }
@@ -644,11 +722,14 @@ class AppStateRepository(
     }
 
     fun restoreBookmark(bookmark: Bookmark, index: Int) {
+        val sanitized = bookmark.copy(
+            offlineContent = ArticleExtractor.sanitizeOfflineArticleText(bookmark.offlineContent)
+        )
         val updated = synchronized(stateLock) {
             val cur = _state.value.bookmarks.toMutableList()
-            if (cur.none { it.url == bookmark.url }) {
+            if (cur.none { it.url == sanitized.url }) {
                 val safeIdx = index.coerceIn(0, cur.size)
-                cur.add(safeIdx, bookmark)
+                cur.add(safeIdx, sanitized)
                 _state.value = _state.value.copy(bookmarks = cur)
                 cur
             } else {
@@ -671,17 +752,30 @@ class AppStateRepository(
         prefs.edit().putString("bookmarks_json", json.encodeToString(cur)).apply()
     }
 
-    fun saveBookmarkOfflineContent(url: String, content: String) {
-        val cur = synchronized(stateLock) {
+    fun saveBookmarkOfflineContent(url: String, content: String, alternateUrl: String? = null): Boolean {
+        val cleanContent = ArticleExtractor.sanitizeOfflineArticleText(content) ?: return false
+        val cleanAlt = alternateUrl?.trim()?.takeIf { it.isNotEmpty() }
+        val updated = synchronized(stateLock) {
+            var matched = false
             val list = _state.value.bookmarks.map { b ->
-                if (b.url == url) b.copy(offlineContent = content) else b
+                if (b.url == url || (cleanAlt != null && b.url == cleanAlt)) {
+                    matched = true
+                    b.copy(offlineContent = cleanContent)
+                } else {
+                    b
+                }
             }
-            _state.value = _state.value.copy(bookmarks = list)
-            list
+            if (matched) {
+                _state.value = _state.value.copy(bookmarks = list)
+            }
+            matched
         }
-        launchAsyncPersistence { snapshot ->
-            prefs.edit().putString("bookmarks_json", json.encodeToString(snapshot.bookmarks)).apply()
+        if (updated) {
+            launchAsyncPersistence { snapshot ->
+                prefs.edit().putString("bookmarks_json", json.encodeToString(snapshot.bookmarks)).apply()
+            }
         }
+        return updated
     }
 
     fun addCustomPaper(paper: Paper) {
@@ -1019,17 +1113,54 @@ class AppStateRepository(
                 else -> newPrimary.id
             }
             val nextFilterEnabled = cur.localAreaFilterEnabled && newPrimary != null
+            val nextAlertsEnabled = cur.localAreaAlertsEnabled && newPrimary != null
 
             val snapshot = cur.copy(
                 primaryPinnedArea = newPrimary,
                 secondaryPinnedAreas = newSecondary,
                 localAreaFilterEnabled = nextFilterEnabled,
-                activeLocalAreaId = nextActiveId
+                activeLocalAreaId = nextActiveId,
+                localAreaAlertsEnabled = nextAlertsEnabled
             )
             _state.value = snapshot
             snapshot
         }
         persistPinnedLocalAreaState(updated)
+        if (!updated.localAreaAlertsEnabled) {
+            prefs.edit().putBoolean("local_area_alerts_enabled", false).apply()
+        }
+    }
+
+    fun setLocalAreaAlertsEnabled(enabled: Boolean) {
+        val nextEnabled = synchronized(stateLock) {
+            val cur = _state.value
+            val resolved = enabled && cur.allPinnedAreas().isNotEmpty()
+            _state.value = cur.copy(localAreaAlertsEnabled = resolved)
+            resolved
+        }
+        prefs.edit().putBoolean("local_area_alerts_enabled", nextEnabled).apply()
+    }
+
+    fun setLocalAreaAlertMode(mode: LocalAreaAlertMode) {
+        synchronized(stateLock) {
+            _state.value = _state.value.copy(localAreaAlertMode = mode)
+        }
+        prefs.edit().putString("local_area_alert_mode", mode.name).apply()
+    }
+
+    fun setLocalAreaAlertQuietHoursEnabled(enabled: Boolean) {
+        synchronized(stateLock) {
+            _state.value = _state.value.copy(localAreaAlertQuietHoursEnabled = enabled)
+        }
+        prefs.edit().putBoolean("local_area_alert_quiet_hours", enabled).apply()
+    }
+
+    fun setLocalAreaAlertDailyCap(cap: Int) {
+        val normalized = cap.coerceIn(1, 4)
+        synchronized(stateLock) {
+            _state.value = _state.value.copy(localAreaAlertDailyCap = normalized)
+        }
+        prefs.edit().putInt("local_area_alert_daily_cap", normalized).apply()
     }
 
     fun setLocalAreaFilter(enabled: Boolean, areaId: String? = null) {
@@ -1112,6 +1243,36 @@ class AppStateRepository(
         prefs.edit().putString("notified_stories_json", json.encodeToString(trimmed)).apply()
     }
 
+    fun isLocalStoryNotified(storyKey: String): Boolean {
+        if (storyKey.isBlank()) return false
+        val notified = try {
+            val raw = prefs.getString("notified_local_stories_json", null)
+            if (!raw.isNullOrEmpty()) json.decodeFromString<List<String>>(raw) else emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        return notified.contains(storyKey)
+    }
+
+    fun markLocalStoriesNotified(storyKeys: Collection<String>) {
+        val cleanKeys = storyKeys.map { it.trim() }.filter { it.isNotEmpty() }
+        if (cleanKeys.isEmpty()) return
+        synchronized(stateLock) {
+            val notified = try {
+                val raw = prefs.getString("notified_local_stories_json", null)
+                if (!raw.isNullOrEmpty()) json.decodeFromString<List<String>>(raw).toMutableList() else mutableListOf()
+            } catch (_: Exception) {
+                mutableListOf()
+            }
+            for (key in cleanKeys.asReversed()) {
+                notified.remove(key)
+                notified.add(0, key)
+            }
+            val trimmed = notified.take(80)
+            prefs.edit().putString("notified_local_stories_json", json.encodeToString(trimmed)).apply()
+        }
+    }
+
     fun exportBackupJson(): String {
         val s = synchronized(stateLock) { _state.value }
         val root = buildJsonObject {
@@ -1146,12 +1307,19 @@ class AppStateRepository(
                 put("articleLineHeight", s.articleLineHeight.toDouble())
                 put("breakingAlertMinPapers", s.breakingAlertMinPapers)
                 put("unreadFirst", s.unreadFirst)
+                put("offlineMode", s.offlineMode)
+                put("dataSaverMode", s.dataSaverMode)
+                put("preferCleanReader", s.preferCleanReader)
                 s.primaryPinnedArea?.let { put("primaryPinnedArea", json.encodeToJsonElement(it)) }
                 if (s.secondaryPinnedAreas.isNotEmpty()) {
                     put("secondaryPinnedAreas", json.encodeToJsonElement(s.secondaryPinnedAreas))
                 }
                 put("localAreaFilterEnabled", s.localAreaFilterEnabled)
                 s.activeLocalAreaId?.let { put("activeLocalAreaId", it) }
+                put("localAreaAlertsEnabled", s.localAreaAlertsEnabled)
+                put("localAreaAlertMode", s.localAreaAlertMode.name)
+                put("localAreaAlertQuietHoursEnabled", s.localAreaAlertQuietHoursEnabled)
+                put("localAreaAlertDailyCap", s.localAreaAlertDailyCap)
             })
         }
         return json.encodeToString(root)
@@ -1166,7 +1334,8 @@ class AppStateRepository(
             val favs = element["favs"]?.jsonArray?.map { it.jsonPrimitive.content } ?: emptyList()
             val recents = element["recents"]?.jsonArray?.map { it.jsonPrimitive.content } ?: emptyList()
             val bookmarks = element["bookmarks"]?.jsonArray?.map {
-                json.decodeFromJsonElement(Bookmark.serializer(), it)
+                val decoded = json.decodeFromJsonElement(Bookmark.serializer(), it)
+                decoded.copy(offlineContent = ArticleExtractor.sanitizeOfflineArticleText(decoded.offlineContent))
             } ?: emptyList()
             val custom = element["custom"]?.jsonArray?.map {
                 json.decodeFromJsonElement(Paper.serializer(), it)
@@ -1202,6 +1371,11 @@ class AppStateRepository(
             val articleLineHeight = (settings?.get("articleLineHeight")?.jsonPrimitive?.doubleOrNull ?: 1.7).toFloat()
             val breakingAlertMinPapers = if ((settings?.get("breakingAlertMinPapers")?.jsonPrimitive?.intOrNull ?: 3) <= 2) 2 else 3
             val unreadFirst = settings?.get("unreadFirst")?.jsonPrimitive?.booleanOrNull ?: false
+            val offlineMode = settings?.get("offlineMode")?.jsonPrimitive?.content
+                ?.takeIf { it == "auto" || it == "wifi_only" || it == "manual" }
+                ?: "wifi_only"
+            val dataSaverMode = settings?.get("dataSaverMode")?.jsonPrimitive?.booleanOrNull ?: false
+            val preferCleanReader = settings?.get("preferCleanReader")?.jsonPrimitive?.booleanOrNull ?: true
 
             val primaryPinnedArea = try {
                 settings?.get("primaryPinnedArea")?.let {
@@ -1236,6 +1410,19 @@ class AppStateRepository(
             val localAreaFilterEnabled =
                 (settings?.get("localAreaFilterEnabled")?.jsonPrimitive?.booleanOrNull ?: false) &&
                     resolvedPrimaryArea != null
+            val localAreaAlertsEnabled =
+                (settings?.get("localAreaAlertsEnabled")?.jsonPrimitive?.booleanOrNull ?: false) &&
+                    resolvedPrimaryArea != null
+            val localAreaAlertMode = try {
+                val rawAlertMode = settings?.get("localAreaAlertMode")?.jsonPrimitive?.content
+                if (!rawAlertMode.isNullOrBlank()) LocalAreaAlertMode.valueOf(rawAlertMode) else LocalAreaAlertMode.DIGEST
+            } catch (_: Exception) {
+                LocalAreaAlertMode.DIGEST
+            }
+            val localAreaAlertQuietHoursEnabled =
+                settings?.get("localAreaAlertQuietHoursEnabled")?.jsonPrimitive?.booleanOrNull ?: true
+            val localAreaAlertDailyCap =
+                (settings?.get("localAreaAlertDailyCap")?.jsonPrimitive?.intOrNull ?: 2).coerceIn(1, 4)
 
             synchronized(stateLock) {
                 val cur = _state.value
@@ -1262,6 +1449,9 @@ class AppStateRepository(
                     articleFontSize = articleFontSize,
                     articleLineHeight = articleLineHeight,
                     readingDensity = density,
+                    offlineMode = offlineMode,
+                    dataSaverMode = dataSaverMode,
+                    preferCleanReader = preferCleanReader,
                     breakingAlertMinPapers = breakingAlertMinPapers,
                     unreadFirst = unreadFirst,
                     readArticles = cur.readArticles,
@@ -1270,7 +1460,11 @@ class AppStateRepository(
                     primaryPinnedArea = resolvedPrimaryArea,
                     secondaryPinnedAreas = resolvedSecondaryAreas,
                     localAreaFilterEnabled = localAreaFilterEnabled,
-                    activeLocalAreaId = activeLocalAreaId
+                    activeLocalAreaId = activeLocalAreaId,
+                    localAreaAlertsEnabled = localAreaAlertsEnabled,
+                    localAreaAlertMode = localAreaAlertMode,
+                    localAreaAlertQuietHoursEnabled = localAreaAlertQuietHoursEnabled,
+                    localAreaAlertDailyCap = localAreaAlertDailyCap
                 )
             }
 
@@ -1296,9 +1490,16 @@ class AppStateRepository(
                 .putInt("article_font_size", articleFontSize)
                 .putFloat("article_line_height", articleLineHeight)
                 .putString("reading_density", density)
+                .putString("offline_mode", offlineMode)
+                .putBoolean("data_saver_mode", dataSaverMode)
+                .putBoolean("prefer_clean_reader", preferCleanReader)
                 .putInt("breaking_alert_min_papers", breakingAlertMinPapers)
                 .putBoolean("home_unread_first", unreadFirst)
                 .putBoolean("local_area_filter_enabled", localAreaFilterEnabled)
+                .putBoolean("local_area_alerts_enabled", localAreaAlertsEnabled)
+                .putString("local_area_alert_mode", localAreaAlertMode.name)
+                .putBoolean("local_area_alert_quiet_hours", localAreaAlertQuietHoursEnabled)
+                .putInt("local_area_alert_daily_cap", localAreaAlertDailyCap)
 
             if (resolvedPrimaryArea != null) {
                 edit.putString("primary_pinned_area_json", json.encodeToString(resolvedPrimaryArea))

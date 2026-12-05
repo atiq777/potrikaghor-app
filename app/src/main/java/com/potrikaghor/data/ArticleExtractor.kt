@@ -172,6 +172,92 @@ class ArticleExtractor {
         const val DEFAULT_EXTRACTION_TIMEOUT_MS = 12_000L
         const val MAX_BOUNDED_DOM_HTML_CHARS = 180_000
 
+        fun isPlaceholderText(text: String): Boolean {
+            val t = text.trim()
+            return t == PLACEHOLDER_LOADING ||
+                t == PLACEHOLDER_WEBVIEW ||
+                t == PLACEHOLDER_OFFLINE ||
+                t.contains("বিস্তারিত সংবাদ লোড হচ্ছে") ||
+                t.contains("পূর্ণাঙ্গ পাঠ্য সরাসরি ওয়েবসাইট ভিউতে পড়ুন") ||
+                t.contains("পূর্ণ লেখাটি আনা সম্ভব হয়নি")
+        }
+
+        fun isGenericGoogleTitle(text: String): Boolean {
+            val t = text.trim()
+            return t.equals("Google News", ignoreCase = true) ||
+                t.startsWith("Google News -", ignoreCase = true) ||
+                t.equals("Google", ignoreCase = true)
+        }
+
+        fun hasSubstantiveContent(article: CleanArticle?): Boolean {
+            if (article == null) return false
+            val realParagraphs = article.paragraphs.filter { p ->
+                !isPlaceholderText(p) &&
+                    !isMachineDataParagraph(p) &&
+                    !isGenericGoogleTitle(p) &&
+                    p != article.title &&
+                    p.length > 30
+            }
+            return realParagraphs.isNotEmpty()
+        }
+
+        /**
+         * Validates and normalizes saved offline article text, rejecting blank strings,
+         * machine/hydration payloads, or extraction placeholder messages.
+         */
+        fun sanitizeOfflineArticleText(rawText: String?): String? {
+            if (rawText.isNullOrBlank()) return null
+            val rawParagraphs = rawText.trim()
+                .split(Regex("\\n{2,}|\\r?\\n"))
+                .map { it.trim() }
+                .filter { p ->
+                    p.isNotEmpty() &&
+                        !isPlaceholderText(p) &&
+                        !isMachineDataParagraph(p) &&
+                        !isGenericGoogleTitle(p)
+                }
+            val hasRealBody = rawParagraphs.any { it.length > 30 }
+            if (!hasRealBody) return null
+            val joined = rawParagraphs.joinToString("\n\n").trim()
+            return joined.takeIf { it.length >= 40 }
+        }
+
+        fun hasValidOfflineContent(rawText: String?): Boolean =
+            sanitizeOfflineArticleText(rawText) != null
+
+        fun extractSubstantiveOfflineText(article: CleanArticle?): String? {
+            if (article == null || !hasSubstantiveContent(article)) return null
+            val cleanParagraphs = article.paragraphs
+                .map { it.trim() }
+                .filter { p ->
+                    p.isNotEmpty() &&
+                        !isPlaceholderText(p) &&
+                        !isMachineDataParagraph(p) &&
+                        !isGenericGoogleTitle(p)
+                }
+            val joined = cleanParagraphs.joinToString("\n\n")
+            return sanitizeOfflineArticleText(joined)
+        }
+
+        fun buildOfflineCleanArticle(
+            savedText: String?,
+            title: String,
+            source: String,
+            url: String
+        ): CleanArticle? {
+            val clean = sanitizeOfflineArticleText(savedText) ?: return null
+            val paragraphs = clean.split("\n\n").map { it.trim() }.filter { it.isNotEmpty() }
+            if (paragraphs.isEmpty()) return null
+            return CleanArticle(
+                title = title.trim().ifEmpty { source.trim().ifEmpty { "সংবাদ" } },
+                source = source,
+                url = url,
+                leadImageUrl = null,
+                paragraphs = paragraphs,
+                plainText = clean
+            )
+        }
+
         /**
          * JavaScript snippet that extracts live rendered article title, lead image, and visible
          * paragraphs directly from the WebView DOM with bounded node/character traversal.
@@ -641,23 +727,11 @@ class ArticleExtractor {
         }
     }
 
-    fun hasSubstantiveContent(article: CleanArticle?): Boolean {
-        if (article == null) return false
-        val realParagraphs = article.paragraphs.filter { p ->
-            !isPlaceholderText(p) && !isMachineDataParagraph(p) && p != article.title && p.length > 30
-        }
-        return realParagraphs.isNotEmpty()
-    }
+    fun hasSubstantiveContent(article: CleanArticle?): Boolean =
+        Companion.hasSubstantiveContent(article)
 
-    fun isPlaceholderText(text: String): Boolean {
-        val t = text.trim()
-        return t == PLACEHOLDER_LOADING ||
-            t == PLACEHOLDER_WEBVIEW ||
-            t == PLACEHOLDER_OFFLINE ||
-            t.contains("বিস্তারিত সংবাদ লোড হচ্ছে") ||
-            t.contains("পূর্ণাঙ্গ পাঠ্য সরাসরি ওয়েবসাইট ভিউতে পড়ুন") ||
-            t.contains("পূর্ণ লেখাটি আনা সম্ভব হয়নি")
-    }
+    fun isPlaceholderText(text: String): Boolean =
+        Companion.isPlaceholderText(text)
 
     /**
      * Background-safe coroutine wrapper for [generateSmartSummary] that guarantees execution on
@@ -1943,12 +2017,8 @@ class ArticleExtractor {
         return sb.toString()
     }
 
-    private fun isGenericGoogleTitle(text: String): Boolean {
-        val t = text.trim()
-        return t.equals("Google News", ignoreCase = true) ||
-            t.startsWith("Google News -", ignoreCase = true) ||
-            t.equals("Google", ignoreCase = true)
-    }
+    private fun isGenericGoogleTitle(text: String): Boolean =
+        Companion.isGenericGoogleTitle(text)
 
     private fun isGenericGoogleImage(url: String): Boolean {
         val u = url.lowercase()
