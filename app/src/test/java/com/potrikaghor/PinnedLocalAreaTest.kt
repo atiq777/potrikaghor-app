@@ -3,12 +3,24 @@ package com.potrikaghor
 import android.content.SharedPreferences
 import com.potrikaghor.data.AppStateRepository
 import com.potrikaghor.data.DirectoryRepository
+import com.potrikaghor.data.NewsRepository
+import com.potrikaghor.data.filterCoverageForLocalArea
+import com.potrikaghor.data.filterItemsForLocalArea
+import com.potrikaghor.data.matchesLocalArea
 import com.potrikaghor.model.BangladeshDistrictLabelsBn
 import com.potrikaghor.model.BangladeshDivisionLabelsBn
+import com.potrikaghor.model.Coverage
+import com.potrikaghor.model.HomeFeedMode
+import com.potrikaghor.model.NewsItem
 import com.potrikaghor.model.pinnedAreaFromCustomName
 import com.potrikaghor.model.pinnedAreaFromDistrict
 import com.potrikaghor.model.pinnedAreaFromDivision
+import com.potrikaghor.ui.screens.HomeBodyState
+import com.potrikaghor.ui.screens.HomeLoadStateSnapshot
+import com.potrikaghor.ui.screens.applyHomeLoadResult
+import com.potrikaghor.ui.screens.resolveHomeBodyState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -192,6 +204,233 @@ class PinnedLocalAreaTest {
         assertEquals("Gazipur", holder.selectedDistrict)
         assertEquals(7, holder.getListScrollPosition(key).firstVisibleItemIndex)
         assertEquals(96, holder.getListScrollPosition(key).firstVisibleItemScrollOffset)
+    }
+
+    @Test
+    fun localAreaNewsMatcherMatchesDistrictInflectionsAndRejectsUnrelatedOrSiblingDistricts() {
+        val now = System.currentTimeMillis()
+        fun news(
+            title: String,
+            snippet: String = "",
+            source: String = "প্রথম আলো",
+            sourceUrl: String = "https://www.prothomalo.com",
+            link: String = "https://www.prothomalo.com/bangladesh/${title.hashCode()}",
+            categoryId: String = "সংবাদ"
+        ) = NewsItem(
+            title = title,
+            snippet = snippet,
+            source = source,
+            sourceUrl = sourceUrl,
+            link = link,
+            time = now - 60_000L,
+            categoryId = categoryId
+        )
+
+        val pirojpur = pinnedAreaFromDistrict("Pirojpur", "Barisal")
+        assertTrue(matchesLocalArea(news("পিরোজপুরে নদীর তীর রক্ষা বাঁধে ভাঙন"), pirojpur))
+        assertTrue(matchesLocalArea(news("পিরোজপুরের নতুন উন্নয়ন প্রকল্প অনুমোদন"), pirojpur))
+        assertTrue(matchesLocalArea(news("Pirojpur launch terminal renovation begins"), pirojpur))
+        assertTrue(
+            matchesLocalArea(
+                news(
+                    title = "বলেশ্বর নদের চরে নতুন সেতু",
+                    link = "https://www.prothomalo.com/bangladesh/district/pirojpur/bridge-update"
+                ),
+                pirojpur
+            )
+        )
+        // Must NOT match generic "সংবাদ" / "বাংলাদেশ" or sibling districts in Barisal division
+        assertFalse(matchesLocalArea(news("বাংলাদেশের সংবাদ: ঢাকায় নতুন মেট্রোরেল স্টেশন"), pirojpur))
+        assertFalse(matchesLocalArea(news("বরিশালে লঞ্চ টার্মিনালে যাত্রীদের ভিড়"), pirojpur))
+        assertFalse(matchesLocalArea(news("ভোলার খবর: ইলিশ সংরক্ষণ অভিযান"), pirojpur))
+
+        // Decomposed vs precomposed Bengali characters (য+় vs য়, ড+় vs ড়)
+        val narail = pinnedAreaFromDistrict("Narail", "Khulna")
+        val decomposedNarail = "ন\u09A1\u09BC\u09BEইলে কৃষি মেলা শুরু"
+        assertTrue(matchesLocalArea(news(decomposedNarail), narail))
+
+        val mymensingh = pinnedAreaFromDistrict("Mymensingh", "Mymensingh")
+        val decomposedMymensingh = "ম\u09AF\u09BCমনসিংহে নতুন বিশ্ববিদ্যালয় ভবন"
+        assertTrue(matchesLocalArea(news(decomposedMymensingh), mymensingh))
+
+        // Division pin includes child districts but excludes other divisions
+        val barisalDiv = pinnedAreaFromDivision("Barisal")
+        assertTrue(matchesLocalArea(news("বরিশালে বিভাগীয় সমন্বয় সভা"), barisalDiv))
+        assertTrue(matchesLocalArea(news("পিরোজপুরে ধান কাটা উৎসব শুরু"), barisalDiv))
+        assertTrue(matchesLocalArea(news("ভোলায় গ্যাস সংযোগের দাবি"), barisalDiv))
+        assertFalse(matchesLocalArea(news("সিলেটে চা শ্রমিকদের ধর্মঘট"), barisalDiv))
+
+        // Custom upazila stays focused on upazila and does NOT widen to general Dhaka news
+        val savar = pinnedAreaFromCustomName("সাভার", divisionId = "Dhaka", districtId = "Dhaka")!!
+        assertTrue(matchesLocalArea(news("সাভারে পোশাক কারখানায় কর্মবিরতি"), savar))
+        assertFalse(matchesLocalArea(news("ঢাকায় নতুন ফ্লাইওভার উদ্বোধন"), savar))
+
+        // Local geo newspaper in DirectoryRepository matches its district
+        val chittagong = pinnedAreaFromDistrict("Chittagong", "Chittagong")
+        assertTrue(
+            matchesLocalArea(
+                news(
+                    title = "নতুন বাজারদর প্রকাশ",
+                    source = "দৈনিক আজাদী",
+                    sourceUrl = "https://dainikazadi.net",
+                    link = "https://dainikazadi.net/post/123"
+                ),
+                chittagong
+            )
+        )
+
+        // Coverage filtering only retains stories whose primary item matches the local area
+        val pirojpurItem = news("পিরোজপুরে কৃষি প্রদর্শনী")
+        val unrelatedPrimary = news("ঢাকায় জাতীয় অর্থনৈতিক বৈঠক")
+        val filteredCoverage = filterCoverageForLocalArea(
+            listOf(
+                Coverage(listOf(unrelatedPrimary, pirojpurItem)),
+                Coverage(listOf(pirojpurItem))
+            ),
+            pirojpur
+        )
+        assertEquals(1, filteredCoverage.size)
+        assertEquals(pirojpurItem.title, filteredCoverage.first().items.first().title)
+    }
+
+    @Test
+    fun fetchNewsInternalWithPinnedLocalAreaFiltersAccuratelyAndNeverFallsBackToNationalNews() = runBlocking {
+        val repo = NewsRepository()
+        val now = System.currentTimeMillis()
+        val pirojpur = pinnedAreaFromDistrict("Pirojpur", "Barisal")
+
+        val nationalDirect = listOf(
+            NewsItem(
+                title = "বাংলাদেশের আজকের সংবাদ: ঢাকায় নতুন প্রকল্প",
+                snippet = "সংবাদ ও সর্বশেষ খবর",
+                source = "প্রথম আলো",
+                sourceUrl = "https://www.prothomalo.com",
+                link = "https://www.prothomalo.com/bangladesh/national-1",
+                time = now - 30_000L,
+                categoryId = "সংবাদ"
+            ),
+            NewsItem(
+                title = "পিরোজপুরে নতুন সেতুর কাজ শুরু",
+                snippet = "স্থানীয় অবকাঠামো উন্নয়ন",
+                source = "প্রথম আলো",
+                sourceUrl = "https://www.prothomalo.com",
+                link = "https://www.prothomalo.com/bangladesh/district/pirojpur-bridge",
+                time = now - 25_000L,
+                categoryId = "বাংলাদেশ"
+            )
+        )
+        val googleItems = listOf(
+            NewsItem(
+                title = "চট্টগ্রামে বন্দর কার্যক্রম স্বাভাবিক",
+                source = "যুগান্তর",
+                sourceUrl = "https://www.jugantor.com",
+                link = "https://news.google.com/rss/articles/g_ctg",
+                time = now - 20_000L,
+                categoryId = "বাংলাদেশ"
+            ),
+            NewsItem(
+                title = "Pirojpur school science fair concludes",
+                source = "The Daily Star",
+                sourceUrl = "https://www.thedailystar.net",
+                link = "https://news.google.com/rss/articles/g_pirojpur",
+                time = now - 15_000L,
+                categoryId = "all"
+            )
+        )
+
+        val matched = repo.fetchNewsInternal(
+            query = pirojpur.newsQuery,
+            intl = false,
+            forceRefresh = true,
+            pinnedLocalArea = pirojpur,
+            directFeedFetcher = { spec ->
+                if (spec.sourceBn == "প্রথম আলো") nationalDirect else emptyList()
+            },
+            googleRssFetcher = { _, _, _ -> googleItems }
+        )
+        assertEquals(2, matched.size)
+        assertTrue(matched.any { it.title.contains("পিরোজপুরে") })
+        assertTrue(matched.any { it.title.contains("Pirojpur") })
+        assertFalse(matched.any { it.title.contains("ঢাকায় নতুন প্রকল্প") })
+        assertFalse(matched.any { it.title.contains("চট্টগ্রামে") })
+
+        // When direct + Google feeds return national articles but ZERO match Pirojpur,
+        // fetchNewsInternal MUST return emptyList (not silent fallback to nationalDirect).
+        val onlyNationalDirect = listOf(nationalDirect.first())
+        val onlyNationalGoogle = listOf(googleItems.first())
+        val emptyLocalResult = repo.fetchNewsInternal(
+            query = pirojpur.newsQuery,
+            intl = false,
+            forceRefresh = true,
+            pinnedLocalArea = pirojpur,
+            directFeedFetcher = { spec ->
+                if (spec.sourceBn == "প্রথম আলো") onlyNationalDirect else emptyList()
+            },
+            googleRssFetcher = { _, _, _ -> onlyNationalGoogle }
+        )
+        assertTrue(emptyLocalResult.isEmpty())
+    }
+
+    @Test
+    fun fetchHomeFeedCachedAndUiStateTransitionToEmptyStateOnZeroLocalAreaMatches() = runBlocking {
+        val repo = NewsRepository()
+        val now = System.currentTimeMillis()
+        val pirojpur = pinnedAreaFromDistrict("Pirojpur", "Barisal")
+        val unrelatedNational = NewsItem(
+            title = "জাতীয় সংবাদ: ঢাকায় মন্ত্রিসভার বৈঠক",
+            snippet = "দিনভর নানা খবর",
+            source = "প্রথম আলো",
+            sourceUrl = "https://www.prothomalo.com",
+            link = "https://www.prothomalo.com/bangladesh/cabinet-meeting",
+            time = now - 10_000L,
+            categoryId = "সংবাদ"
+        )
+
+        val fetchedResult = repo.fetchHomeFeedCached(
+            categoryKey = "local_dist_pirojpur",
+            query = pirojpur.newsQuery,
+            intl = false,
+            feedMode = HomeFeedMode.TOP_STORIES,
+            favoriteUrls = emptySet(),
+            forceRefresh = true,
+            pinnedLocalArea = pirojpur,
+            newsFetcher = { _, _, _ -> listOf(unrelatedNational) }
+        )
+        assertTrue(fetchedResult.newsItems.isEmpty())
+        assertTrue(fetchedResult.coverageList.isEmpty())
+
+        // UI state reducer must transition cleanly to EMPTY (with no errorMsg) when fetch returns 0 matches
+        val snapshotBefore = HomeLoadStateSnapshot(
+            newsItems = listOf(unrelatedNational),
+            coverageList = listOf(Coverage(listOf(unrelatedNational))),
+            isLoading = true,
+            isManualRefreshing = true,
+            errorMsg = null,
+            loadedCategoryKey = "local_dist_pirojpur",
+            requestVersion = 3
+        )
+        val snapshotAfter = applyHomeLoadResult(
+            currentSnapshot = snapshotBefore,
+            completedRequestVersion = 3,
+            targetCategoryKey = "local_dist_pirojpur",
+            fetchedItems = fetchedResult.newsItems,
+            builtCoverage = fetchedResult.coverageList,
+            failure = null
+        )
+        assertTrue(snapshotAfter.newsItems.isEmpty())
+        assertNull(snapshotAfter.errorMsg)
+        assertFalse(snapshotAfter.isLoading)
+        assertEquals(
+            HomeBodyState.EMPTY,
+            resolveHomeBodyState(
+                isLoading = snapshotAfter.isLoading,
+                newsItems = snapshotAfter.newsItems,
+                loadedCategoryKey = snapshotAfter.loadedCategoryKey,
+                effectiveCatKey = "local_dist_pirojpur",
+                errorMsg = snapshotAfter.errorMsg
+            )
+        )
+        assertTrue(filterItemsForLocalArea(listOf(unrelatedNational), pirojpur).isEmpty())
     }
 
     private class InMemorySharedPreferences : SharedPreferences {

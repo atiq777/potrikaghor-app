@@ -6,6 +6,7 @@ import com.potrikaghor.BuildConfig
 import com.potrikaghor.model.Coverage
 import com.potrikaghor.model.HomeFeedMode
 import com.potrikaghor.model.NewsItem
+import com.potrikaghor.model.PinnedLocalArea
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -965,6 +966,7 @@ class NewsRepository {
         forceRefresh: Boolean = false,
         nowMs: Long = System.currentTimeMillis(),
         ttlMs: Long = HOME_FEED_CACHE_TTL_MS,
+        pinnedLocalArea: PinnedLocalArea? = null,
         newsFetcher: (suspend (String, Boolean, Boolean) -> List<NewsItem>)? = null
     ): CachedHomeFeedResult = withContext(Dispatchers.IO) {
         val normCat = normalizeHomeCategoryKey(categoryKey, localRegionId)
@@ -974,7 +976,17 @@ class NewsRepository {
         if (!forceRefresh) {
             val cached = filterCachedHomeFeed(homeFeedStateHolder.getProcessedResult(key))
             if (cached != null && !cached.isExpired(nowMs, ttlMs)) {
-                return@withContext cached
+                val validatedItems = filterItemsForLocalArea(cached.newsItems, pinnedLocalArea)
+                val validatedCoverage = filterCoverageForLocalArea(cached.coverageList, pinnedLocalArea)
+                if (pinnedLocalArea == null || validatedItems.size == cached.newsItems.size) {
+                    return@withContext cached
+                }
+                if (validatedItems.isNotEmpty()) {
+                    return@withContext cached.copy(
+                        newsItems = validatedItems,
+                        coverageList = validatedCoverage
+                    )
+                }
             }
         }
 
@@ -983,7 +995,17 @@ class NewsRepository {
             if (!forceRefresh) {
                 val cached = filterCachedHomeFeed(homeFeedStateHolder.getProcessedResult(key))
                 if (cached != null && !cached.isExpired(nowMs, ttlMs)) {
-                    return@withContext cached
+                    val validatedItems = filterItemsForLocalArea(cached.newsItems, pinnedLocalArea)
+                    val validatedCoverage = filterCoverageForLocalArea(cached.coverageList, pinnedLocalArea)
+                    if (pinnedLocalArea == null || validatedItems.size == cached.newsItems.size) {
+                        return@withContext cached
+                    }
+                    if (validatedItems.isNotEmpty()) {
+                        return@withContext cached.copy(
+                            newsItems = validatedItems,
+                            coverageList = validatedCoverage
+                        )
+                    }
                 }
             }
             val existing = inFlightHomeFeedRequests[requestMapKey]
@@ -1005,6 +1027,7 @@ class NewsRepository {
                             forceRefresh = forceRefresh,
                             nowMs = nowMs,
                             ttlMs = ttlMs,
+                            pinnedLocalArea = pinnedLocalArea,
                             newsFetcher = newsFetcher
                         )
                     } finally {
@@ -1064,25 +1087,44 @@ class NewsRepository {
         forceRefresh: Boolean,
         nowMs: Long,
         ttlMs: Long,
+        pinnedLocalArea: PinnedLocalArea? = null,
         newsFetcher: (suspend (String, Boolean, Boolean) -> List<NewsItem>)?
     ): CachedHomeFeedResult {
         val rawPair = homeFeedStateHolder.getRawCategoryItems(normCat)
+        val cachedRawFiltered = if (rawPair != null) {
+            filterItemsForLocalArea(rawPair.first, pinnedLocalArea)
+        } else {
+            emptyList()
+        }
         val hasFreshRaw = !forceRefresh &&
             rawPair != null &&
-            rawPair.first.isNotEmpty() &&
+            cachedRawFiltered.isNotEmpty() &&
             (nowMs - rawPair.second) <= ttlMs
 
         val (rawItems, effectiveFetchedAtMs) = if (hasFreshRaw && rawPair != null) {
-            rawPair.first to rawPair.second
+            cachedRawFiltered to rawPair.second
         } else {
             homeFeedFetchExecutionCounter.incrementAndGet()
             val fetched = if (newsFetcher != null) {
-                newsFetcher(query, intl, forceRefresh)
+                filterItemsForLocalArea(newsFetcher(query, intl, forceRefresh), pinnedLocalArea)
             } else {
-                fetchNews(query = query, intl = intl, forceRefresh = forceRefresh)
+                fetchNews(
+                    query = query,
+                    intl = intl,
+                    forceRefresh = forceRefresh,
+                    pinnedLocalArea = pinnedLocalArea
+                )
             }
             if (fetched.isEmpty()) {
-                throw java.io.IOException("No news items fetched for $normCat")
+                return CachedHomeFeedResult(
+                    cacheKey = cacheKey,
+                    categoryKey = normCat,
+                    feedMode = feedMode,
+                    favoritesSignature = favSig,
+                    newsItems = emptyList(),
+                    coverageList = emptyList(),
+                    fetchedAtMs = nowMs
+                )
             }
             fetched to nowMs
         }
@@ -1251,12 +1293,14 @@ class NewsRepository {
         query: String = "",
         intl: Boolean = false,
         section: String = "",
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        pinnedLocalArea: PinnedLocalArea? = null
     ): List<NewsItem> = fetchNewsInternal(
         query = query,
         intl = intl,
         section = section,
-        forceRefresh = forceRefresh
+        forceRefresh = forceRefresh,
+        pinnedLocalArea = pinnedLocalArea
     )
 
     internal suspend fun fetchNewsInternal(
@@ -1264,6 +1308,7 @@ class NewsRepository {
         intl: Boolean = false,
         section: String = "",
         forceRefresh: Boolean = false,
+        pinnedLocalArea: PinnedLocalArea? = null,
         directFeedFetcher: (DirectRssFeedSpec) -> List<NewsItem> = ::fetchSingleDirectFeed,
         googleRssFetcher: (String, Boolean, String) -> List<NewsItem> = ::fetchGoogleNewsRss,
         perFeedTimeoutMs: Long = PER_FEED_TIMEOUT_MS,
@@ -1272,7 +1317,7 @@ class NewsRepository {
     ): List<NewsItem> = withContext(Dispatchers.IO) {
         val q = query.trim()
         val sec = section.trim()
-        val requestKey = "q=$q|intl=$intl|sec=$sec"
+        val requestKey = "q=$q|intl=$intl|sec=$sec|local=${pinnedLocalArea?.id ?: ""}"
 
         if (forceRefresh) {
             return@withContext performFetchNews(
@@ -1280,6 +1325,7 @@ class NewsRepository {
                 intl = intl,
                 section = sec,
                 forceRefresh = true,
+                pinnedLocalArea = pinnedLocalArea,
                 directFeedFetcher = directFeedFetcher,
                 googleRssFetcher = googleRssFetcher,
                 perFeedTimeoutMs = perFeedTimeoutMs,
@@ -1302,6 +1348,7 @@ class NewsRepository {
                             intl = intl,
                             section = sec,
                             forceRefresh = false,
+                            pinnedLocalArea = pinnedLocalArea,
                             directFeedFetcher = directFeedFetcher,
                             googleRssFetcher = googleRssFetcher,
                             perFeedTimeoutMs = perFeedTimeoutMs,
@@ -1359,6 +1406,7 @@ class NewsRepository {
         intl: Boolean,
         section: String,
         forceRefresh: Boolean,
+        pinnedLocalArea: PinnedLocalArea? = null,
         directFeedFetcher: (DirectRssFeedSpec) -> List<NewsItem>,
         googleRssFetcher: (String, Boolean, String) -> List<NewsItem>,
         perFeedTimeoutMs: Long,
@@ -1413,23 +1461,33 @@ class NewsRepository {
         val directItems = directDeferred.await()
         val googleItems = googleDeferred.await()
 
-        val resolvedCategory = resolveNewsCategoryKey(q, section)
+        val resolvedCategory = if (pinnedLocalArea == null) resolveNewsCategoryKey(q, section) else null
         val effectiveCategoryKey = q.ifEmpty { section }
 
-        // Filter direct items by category/search query if one was specified
-        val filteredDirect = filterDirectItemsByQuery(directItems, q, section, isIntlQuery)
-
-        // For the four problem categories (jobs, business, technology, education),
-        // filter Google News items using the exact same scoring rule before enrichment and merge.
-        val filteredGoogle = if (resolvedCategory != null && resolvedCategory.requireStrongOrMultiKeyword) {
-            filterItemsForCategory(googleItems, effectiveCategoryKey)
+        // Filter direct items accurately by local area, category, or search query
+        val filteredDirect = if (pinnedLocalArea != null) {
+            filterItemsForLocalArea(directItems, pinnedLocalArea)
         } else {
-            googleItems
+            filterDirectItemsByQuery(directItems, q, section, isIntlQuery)
+        }
+
+        // Filter Google News items for pinned local areas or problem categories so unrelated news never leaks in.
+        val filteredGoogle = when {
+            pinnedLocalArea != null -> filterItemsForLocalArea(googleItems, pinnedLocalArea)
+            resolvedCategory != null && resolvedCategory.requireStrongOrMultiKeyword ->
+                filterItemsForCategory(googleItems, effectiveCategoryKey)
+            else -> googleItems
         }
 
         if (resolvedCategory != null) {
             logCategoryDiag(
                 "category=${resolvedCategory.name.lowercase(Locale.ROOT)} | " +
+                    "direct=${directItems.size}->${filteredDirect.size} | " +
+                    "google=${googleItems.size}->${filteredGoogle.size}"
+            )
+        } else if (pinnedLocalArea != null) {
+            logCategoryDiag(
+                "localArea=${pinnedLocalArea.id} (${pinnedLocalArea.labelBn}) | " +
                     "direct=${directItems.size}->${filteredDirect.size} | " +
                     "google=${googleItems.size}->${filteredGoogle.size}"
             )
@@ -1444,10 +1502,16 @@ class NewsRepository {
             throw Exception("No news items fetched")
         }
 
-        val isKnownCategory = resolvedCategory != null
+        // Never fall back to unfiltered national directItems when a local area, category, or search query is active
+        val allowUnfilteredFallback = pinnedLocalArea == null &&
+            resolvedCategory == null &&
+            ((q.isEmpty() && section.isEmpty()) ||
+                (!isIntlQuery && q == "বাংলাদেশ") ||
+                (isIntlQuery && q == "আন্তর্জাতিক"))
+
         val selectedItems = when {
             combined.isNotEmpty() -> combined
-            isKnownCategory -> emptyList()
+            !allowUnfilteredFallback -> emptyList()
             else -> directItems
         }
 
@@ -1792,12 +1856,11 @@ class NewsRepository {
             return filterItemsForCategory(directItems, q.ifEmpty { section })
         }
 
-        val plainKeywords = q.split(whitespaceRegex).filter { it.length >= 2 }
-        if (plainKeywords.isEmpty()) return directItems
+        val meaningfulKeywords = extractMeaningfulSearchKeywords(q)
+        if (meaningfulKeywords.isEmpty()) return directItems
 
         return directItems.filter { item ->
-            val haystack = "${item.title} ${item.snippet} ${item.categoryId}".lowercase(Locale.ROOT)
-            plainKeywords.any { kw -> haystack.contains(kw.lowercase(Locale.ROOT)) }
+            matchesSearchQueryKeywords(item, meaningfulKeywords)
         }
     }
 

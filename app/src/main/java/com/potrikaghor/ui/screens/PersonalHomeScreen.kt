@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -60,12 +61,14 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -111,6 +114,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
@@ -127,11 +131,14 @@ import com.kyant.backdrop.shadow.Shadow
 import com.potrikaghor.data.AppStateRepository
 import com.potrikaghor.data.CachedHomeFeedResult
 import com.potrikaghor.data.NewsRepository
+import com.potrikaghor.data.filterCoverageForLocalArea
+import com.potrikaghor.data.filterItemsForLocalArea
 import com.potrikaghor.model.BangladeshLocalRegions
 import com.potrikaghor.model.Coverage
 import com.potrikaghor.model.HomeFeedMode
 import com.potrikaghor.model.NewsItem
 import com.potrikaghor.model.Paper
+import com.potrikaghor.model.PinnedLocalArea
 import com.potrikaghor.ui.ads.AdMobConfig
 import com.potrikaghor.ui.ads.PotrikaGhorNativeAd
 import com.potrikaghor.ui.ads.rememberNativeAdSlotManager
@@ -213,15 +220,26 @@ internal fun applyHomeLoadResult(
         throw failure
     }
 
-    return if (failure == null && !fetchedItems.isNullOrEmpty()) {
-        currentSnapshot.copy(
-            newsItems = fetchedItems,
-            coverageList = builtCoverage ?: fetchedItems.map { Coverage(listOf(it)) },
-            isLoading = false,
-            isManualRefreshing = false,
-            errorMsg = null,
-            loadedCategoryKey = targetCategoryKey
-        )
+    return if (failure == null && fetchedItems != null) {
+        if (fetchedItems.isNotEmpty()) {
+            currentSnapshot.copy(
+                newsItems = fetchedItems,
+                coverageList = builtCoverage ?: fetchedItems.map { Coverage(listOf(it)) },
+                isLoading = false,
+                isManualRefreshing = false,
+                errorMsg = null,
+                loadedCategoryKey = targetCategoryKey
+            )
+        } else {
+            currentSnapshot.copy(
+                newsItems = emptyList(),
+                coverageList = emptyList(),
+                isLoading = false,
+                isManualRefreshing = false,
+                errorMsg = null,
+                loadedCategoryKey = targetCategoryKey
+            )
+        }
     } else {
         // Preserve cached news if already present; only show error when no items are available
         val hasCachedNews = currentSnapshot.newsItems.isNotEmpty()
@@ -232,6 +250,21 @@ internal fun applyHomeLoadResult(
             loadedCategoryKey = targetCategoryKey
         )
     }
+}
+
+private fun CachedHomeFeedResult.filterForLocalArea(area: PinnedLocalArea?): CachedHomeFeedResult? {
+    if (area == null) return this
+    val filteredItems = filterItemsForLocalArea(newsItems, area)
+    if (filteredItems.isEmpty()) return null
+    val filteredCoverage = filterCoverageForLocalArea(coverageList, area)
+    return copy(
+        newsItems = filteredItems,
+        coverageList = if (filteredCoverage.isNotEmpty()) {
+            filteredCoverage
+        } else {
+            filteredItems.map { Coverage(listOf(it)) }
+        }
+    )
 }
 
 internal enum class HomeFeedEnterAction {
@@ -380,12 +413,17 @@ fun PersonalHomeScreen(
         }
     }
 
-    val initialCached = remember(effectiveCatKey, currentFeedMode, favoriteUrls) {
-        newsRepo.getCachedHomeFeedResult(
+    val initialCached = remember(effectiveCatKey, currentFeedMode, favoriteUrls, isLocalAreaMode, activePinnedArea?.id) {
+        val cached = newsRepo.getCachedHomeFeedResult(
             categoryKey = effectiveCatKey,
             feedMode = currentFeedMode,
             favoriteUrls = favoriteUrls
         )
+        if (isLocalAreaMode && activePinnedArea != null) {
+            cached?.filterForLocalArea(activePinnedArea)
+        } else {
+            cached
+        }
     }
 
     var loadedCategoryKey by remember {
@@ -448,11 +486,16 @@ fun PersonalHomeScreen(
             return
         }
 
-        val cachedProcessed = newsRepo.getCachedHomeFeedResult(
+        val rawCachedProcessed = newsRepo.getCachedHomeFeedResult(
             categoryKey = cacheKey,
             feedMode = targetMode,
             favoriteUrls = targetFavs
         )
+        val cachedProcessed = if (usePinnedLocal) {
+            rawCachedProcessed?.filterForLocalArea(pinnedForLoad)
+        } else {
+            rawCachedProcessed
+        }
 
         if (!force && !backgroundRefresh && cachedProcessed != null &&
             newsRepo.isHomeFeedCacheFresh(cacheKey, targetMode, targetFavs)
@@ -479,7 +522,7 @@ fun PersonalHomeScreen(
             isLoading = false
             isBackgroundRefreshing = !force
             isManualRefreshing = force
-        } else if (isCategorySwitch || newsItems.isEmpty()) {
+        } else if (isCategorySwitch || newsItems.isEmpty() || (usePinnedLocal && cachedProcessed == null)) {
             newsItems = emptyList()
             coverageList = emptyList()
             errorMsg = null
@@ -498,11 +541,16 @@ fun PersonalHomeScreen(
                 // If processed memory cache is empty on cold start or category switch, hydrate from disk cache
                 // on background threads (never on Main Thread) before network fetch completes.
                 if (newsItems.isEmpty()) {
-                    val fallbackRaw = newsRepo.filterBlockedNewsItems(
+                    val rawFallback = newsRepo.filterBlockedNewsItems(
                         newsRepo.getMemoryCachedCategoryFeed(cacheKey).ifEmpty {
                             appRepo.getCachedFeed(cacheKey)
                         }
                     )
+                    val fallbackRaw = if (usePinnedLocal) {
+                        filterItemsForLocalArea(rawFallback, pinnedForLoad)
+                    } else {
+                        rawFallback
+                    }
                     if (fallbackRaw.isNotEmpty() && currentRequestVersion == requestVersion && loadedCategoryKey == cacheKey) {
                         val fallbackBuilt = newsRepo.buildHomeFeedCoverageOnDefault(
                             items = fallbackRaw,
@@ -531,7 +579,8 @@ fun PersonalHomeScreen(
                         intl = (!usePinnedLocal && targetCatId == "intl"),
                         feedMode = targetMode,
                         favoriteUrls = targetFavs,
-                        forceRefresh = force
+                        forceRefresh = force,
+                        pinnedLocalArea = if (usePinnedLocal) pinnedForLoad else null
                     )
                 }
 
@@ -604,11 +653,16 @@ fun PersonalHomeScreen(
 
     LaunchedEffect(activeCacheKey) {
         val wasReturningFromReader = stateHolder.consumeReturningFromReader()
-        val cached = newsRepo.getCachedHomeFeedResult(
+        val rawCached = newsRepo.getCachedHomeFeedResult(
             categoryKey = effectiveCatKey,
             feedMode = currentFeedMode,
             favoriteUrls = favoriteUrls
         )
+        val cached = if (isLocalAreaMode && activePinnedArea != null) {
+            rawCached?.filterForLocalArea(activePinnedArea)
+        } else {
+            rawCached
+        }
         val isFresh = newsRepo.isHomeFeedCacheFresh(
             categoryKey = effectiveCatKey,
             feedMode = currentFeedMode,
@@ -653,11 +707,16 @@ fun PersonalHomeScreen(
     var wasAppStopped by remember { mutableStateOf(false) }
     val checkStaleOnResume by rememberUpdatedState {
         if (stateHolder.returningFromReader) return@rememberUpdatedState
-        val cached = newsRepo.getCachedHomeFeedResult(
+        val rawCached = newsRepo.getCachedHomeFeedResult(
             categoryKey = effectiveCatKey,
             feedMode = currentFeedMode,
             favoriteUrls = favoriteUrls
         )
+        val cached = if (isLocalAreaMode && activePinnedArea != null) {
+            rawCached?.filterForLocalArea(activePinnedArea)
+        } else {
+            rawCached
+        }
         val isFresh = newsRepo.isHomeFeedCacheFresh(
             categoryKey = effectiveCatKey,
             feedMode = currentFeedMode,
@@ -849,22 +908,48 @@ fun PersonalHomeScreen(
                     }
 
                     HomeBodyState.EMPTY -> {
-                        EmptyState(
-                            icon = Icons.Filled.Bolt,
-                            title = "কোনো সংবাদ পাওয়া যায়নি",
-                            body = "এই বিভাগে বর্তমানে কোনো সংবাদ নেই।",
-                            actionLabel = "আবার চেষ্টা করুন",
-                            onAction = { loadData(true) },
-                            modifier = Modifier.padding(
-                                top = headerHeightDp + 16.dp,
-                                bottom = bottomContentPadding
+                        if (isLocalAreaMode && activePinnedArea != null) {
+                            LocalAreaEmptyState(
+                                areaLabelBn = activePinnedArea.labelBn,
+                                glassStyle = glassStyle,
+                                onSwitchArea = { showLocalAreaPicker = true },
+                                onShowAllNews = { appRepo.setLocalAreaFilter(false) },
+                                onRetry = { loadData(true) },
+                                topPadding = headerHeightDp + 16.dp,
+                                bottomPadding = bottomContentPadding
                             )
-                        )
+                        } else {
+                            EmptyState(
+                                icon = Icons.Filled.Bolt,
+                                title = "কোনো সংবাদ পাওয়া যায়নি",
+                                body = "এই বিভাগে বর্তমানে কোনো সংবাদ নেই।",
+                                actionLabel = "আবার চেষ্টা করুন",
+                                onAction = { loadData(true) },
+                                modifier = Modifier.padding(
+                                    top = headerHeightDp + 16.dp,
+                                    bottom = bottomContentPadding
+                                )
+                            )
+                        }
                     }
 
                     HomeBodyState.CONTENT -> {
-                        val rawStories = remember(coverageList, newsItems) {
-                            if (coverageList.isNotEmpty()) coverageList else newsItems.map { Coverage(listOf(it)) }
+                        val rawStories = remember(
+                            coverageList,
+                            newsItems,
+                            isLocalAreaMode,
+                            activePinnedArea
+                        ) {
+                            val base = if (coverageList.isNotEmpty()) {
+                                coverageList
+                            } else {
+                                newsItems.map { Coverage(listOf(it)) }
+                            }
+                            if (isLocalAreaMode && activePinnedArea != null) {
+                                filterCoverageForLocalArea(base, activePinnedArea)
+                            } else {
+                                base
+                            }
                         }
                         val rankedStories = remember(
                             rawStories,
@@ -885,24 +970,35 @@ fun PersonalHomeScreen(
                                 isRead = { item -> appRepo.isArticleRead(item.link, item.title) }
                             )
                         }
-                        val leadStory = remember(rankedStories) { rankedStories.firstOrNull() }
-                        val briefingStories = remember(rankedStories) { rankedStories.drop(1).take(5) }
-                        val feedStories = remember(rankedStories) { rankedStories.drop(6) }
-                        val stableFeedKeys = remember(feedStories) {
-                            buildStableFeedStoryKeys(feedStories, prefix = "feed")
-                        }
-                        val topMultiCoverage = remember(rankedStories) {
-                            rankedStories.filter { it.count >= 3 }.take(2)
-                        }
-
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(
-                                top = headerHeightDp + 4.dp,
-                                bottom = bottomContentPadding
+                        if (isLocalAreaMode && activePinnedArea != null && rankedStories.isEmpty()) {
+                            LocalAreaEmptyState(
+                                areaLabelBn = activePinnedArea.labelBn,
+                                glassStyle = glassStyle,
+                                onSwitchArea = { showLocalAreaPicker = true },
+                                onShowAllNews = { appRepo.setLocalAreaFilter(false) },
+                                onRetry = { loadData(true) },
+                                topPadding = headerHeightDp + 16.dp,
+                                bottomPadding = bottomContentPadding
                             )
-                        ) {
+                        } else {
+                            val leadStory = remember(rankedStories) { rankedStories.firstOrNull() }
+                            val briefingStories = remember(rankedStories) { rankedStories.drop(1).take(5) }
+                            val feedStories = remember(rankedStories) { rankedStories.drop(6) }
+                            val stableFeedKeys = remember(feedStories) {
+                                buildStableFeedStoryKeys(feedStories, prefix = "feed")
+                            }
+                            val topMultiCoverage = remember(rankedStories) {
+                                rankedStories.filter { it.count >= 3 }.take(2)
+                            }
+
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(
+                                    top = headerHeightDp + 4.dp,
+                                    bottom = bottomContentPadding
+                                )
+                            ) {
                             // 0. Active "আমার এলাকা" Liquid Glass Status Card
                             if (isLocalAreaMode) {
                                 item(key = "local_area_active_banner_${activePinnedArea.id}") {
@@ -1486,6 +1582,7 @@ fun PersonalHomeScreen(
                                     }
                                 }
                             }
+                        }
                         }
                     }
                 }
@@ -2956,3 +3053,127 @@ fun SmartStoryCard(
     }
 }
 
+@Composable
+private fun LocalAreaEmptyState(
+    areaLabelBn: String,
+    glassStyle: LiquidGlassStyle,
+    onSwitchArea: () -> Unit,
+    onShowAllNews: () -> Unit,
+    onRetry: () -> Unit,
+    topPadding: Dp,
+    bottomPadding: Dp
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            top = topPadding,
+            bottom = bottomPadding,
+            start = 16.dp,
+            end = 16.dp
+        ),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        item(key = "local_area_empty_card") {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .liquidGlassCard(
+                        shape = RoundedCornerShape(22.dp),
+                        style = glassStyle,
+                        containerColor = glassStyle.cardContainer,
+                        borderWidth = 0.85.dp
+                    )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier.liquidGlassCard(
+                            shape = RoundedCornerShape(18.dp),
+                            style = glassStyle,
+                            containerColor = glassStyle.activePillContainer,
+                            borderWidth = 0.85.dp
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.LocationOn,
+                            contentDescription = null,
+                            tint = glassStyle.activePillContent,
+                            modifier = Modifier
+                                .padding(14.dp)
+                                .size(32.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = "\"$areaLabelBn\"-এর সাম্প্রতিক কোনো সংবাদ পাওয়া যায়নি",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Serif,
+                        textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "এই মুহূর্তে নির্বাচিত এলাকার সাথে সামঞ্জস্যপূর্ণ কোনো খবর পাওয়া যায়নি। চাইলে অন্য এলাকা বেছে নিন অথবা সব সংবাদ দেখুন।",
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(18.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = onSwitchArea,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("home_local_empty_switch_area")
+                        ) {
+                            Text(
+                                text = "এলাকা বদলান",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onShowAllNews,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("home_local_empty_show_all")
+                        ) {
+                            Text(
+                                text = "সব সংবাদ দেখুন",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    TextButton(
+                        onClick = onRetry,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("home_local_empty_retry")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(text = "আবার চেষ্টা করুন")
+                    }
+                }
+            }
+        }
+    }
+}
